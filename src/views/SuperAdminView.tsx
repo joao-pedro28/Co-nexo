@@ -48,6 +48,7 @@ export const SuperAdminView: React.FC = () => {
     subtitulo: string;
   }>({ aberta: false, tipo: null, titulo: '', subtitulo: '' });
   const [buscaEstrat, setBuscaEstrat] = useState('');
+  const [filtroCatEstrat, setFiltroCatEstrat] = useState<string>('todos');
 
   // Métricas Globais
   const operadoresAtivosList = usuarios.filter((u) => !u.removido);
@@ -57,10 +58,23 @@ export const SuperAdminView: React.FC = () => {
   const totalDesligados = alunos.filter((a) => a.statusPrograma === 'Desligado').length;
   const pendenciasSIG = alunos.filter((a) => a.statusSincronizacaoSIG !== 'sincronizado').length;
 
+  // Classificação mutuamente exclusiva de Trilhas (sem dupla contagem)
+  const getTrilhaGrupo = (a: typeof alunos[number]): 'ideacao' | 'operacao' | 'tracao' | null => {
+    if (a.trilha === 'Trilha 1 (Ideação)') return 'ideacao';
+    if (a.trilha === 'Trilha 2 (Operação)') return 'operacao';
+    if (a.trilha === 'Trilha 3 (Tração)') return 'tracao';
+    if (!a.trilha) {
+      if (a.statusPrograma.includes('1')) return 'ideacao';
+      if (a.statusPrograma.includes('2') || a.statusPrograma.includes('3')) return 'operacao';
+      if (a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')) return 'tracao';
+    }
+    return null;
+  };
+
   const estratTrilha = {
-    ideacao: alunos.filter((a) => a.trilha === 'Trilha 1 (Ideação)' || (!a.trilha && a.statusPrograma.includes('1'))).length,
-    operacao: alunos.filter((a) => a.trilha === 'Trilha 2 (Operação)' || a.statusPrograma.includes('2') || a.statusPrograma.includes('3')).length,
-    tracao: alunos.filter((a) => a.trilha === 'Trilha 3 (Tração)' || a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')).length,
+    ideacao: alunos.filter((a) => getTrilhaGrupo(a) === 'ideacao').length,
+    operacao: alunos.filter((a) => getTrilhaGrupo(a) === 'operacao').length,
+    tracao: alunos.filter((a) => getTrilhaGrupo(a) === 'tracao').length,
   };
 
   const estratMei = {
@@ -138,6 +152,7 @@ export const SuperAdminView: React.FC = () => {
 
   const openEstrat = (tipo: EstratTipo, titulo: string, subtitulo: string) => {
     setBuscaEstrat('');
+    setFiltroCatEstrat('todos');
     setModalEstrat({ aberta: true, tipo, titulo, subtitulo });
   };
 
@@ -151,11 +166,11 @@ export const SuperAdminView: React.FC = () => {
           title: u.nome,
           subtitle: `${u.cargo} · ${u.email}`,
           status: u.ativo ? 'Ativo' : 'Inativo',
-          variant: (u.ativo ? 'success' : 'danger') as 'success' | 'danger',
+          variant: (u.ativo ? 'success' : 'danger') as 'success' | 'danger' | 'warning' | 'neutral' | 'accent',
         }));
     }
 
-    const base =
+    let base =
       modalEstrat.tipo === 'desligamentos'
         ? alunos.filter((a) => a.statusPrograma === 'Desligado')
         : modalEstrat.tipo === 'pendencias'
@@ -164,15 +179,68 @@ export const SuperAdminView: React.FC = () => {
         ? alunos.filter((a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído')
         : alunos;
 
+    if (modalEstrat.tipo === 'trilha' && filtroCatEstrat !== 'todos') {
+      base = base.filter((a) => getTrilhaGrupo(a) === filtroCatEstrat);
+    } else if (modalEstrat.tipo === 'mei' && filtroCatEstrat !== 'todos') {
+      if (filtroCatEstrat === 'formalizados') {
+        base = base.filter((a) => a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado');
+      } else if (filtroCatEstrat === 'emAnalise') {
+        base = base.filter((a) => a.statusMei === 'Em Análise / Documentação');
+      } else if (filtroCatEstrat === 'informais') {
+        base = base.filter((a) => a.statusMei === 'Informal / Sem CNPJ' || !a.statusMei);
+      }
+    } else if (modalEstrat.tipo === 'assiduidade' && filtroCatEstrat !== 'todos') {
+      if (filtroCatEstrat === 'semFaltas') {
+        base = base.filter((a) => a.totalFaltas === 0 && a.statusPrograma !== 'Desligado');
+      } else if (filtroCatEstrat === 'emRisco') {
+        base = base.filter((a) => (a.totalFaltas === 1 || a.totalReagendamentos >= 2) && a.statusPrograma !== 'Desligado');
+      } else if (filtroCatEstrat === 'desligados') {
+        base = base.filter((a) => a.statusPrograma === 'Desligado');
+      }
+    }
+
     return base
       .filter((a) => a.nome.toLowerCase().includes(q) || a.negocio.toLowerCase().includes(q))
-      .map((a) => ({
-        id: a.id,
-        title: a.nome,
-        subtitle: `${a.negocio} · ${a.trilha || 'Sem trilha'} · Faltas: ${a.totalFaltas}/2`,
-        status: modalEstrat.tipo === 'pendencias' ? (a.statusSincronizacaoSIG || 'pendente') : a.statusPrograma,
-        variant: (a.statusPrograma === 'Desligado' ? 'danger' : a.totalFaltas > 0 ? 'warning' : 'neutral') as 'danger' | 'warning' | 'neutral',
-      }));
+      .map((a) => {
+        if (modalEstrat.tipo === 'trilha') {
+          return {
+            id: a.id,
+            title: a.nome,
+            subtitle: `${a.negocio} · ${a.statusPrograma} · ${a.encontrosRealizados}/6 encontros`,
+            status: a.trilha || 'Sem trilha',
+            variant: (a.trilha ? 'accent' : 'neutral') as 'success' | 'danger' | 'warning' | 'neutral' | 'accent',
+          };
+        }
+        if (modalEstrat.tipo === 'mei') {
+          const isAtivo = a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado';
+          const isAnalise = a.statusMei === 'Em Análise / Documentação';
+          return {
+            id: a.id,
+            title: a.nome,
+            subtitle: `${a.negocio} · ${a.statusPrograma}`,
+            status: a.statusMei || 'Informal / Sem CNPJ',
+            variant: (isAtivo ? 'success' : isAnalise ? 'warning' : 'neutral') as 'success' | 'danger' | 'warning' | 'neutral' | 'accent',
+          };
+        }
+        if (modalEstrat.tipo === 'assiduidade') {
+          const isDesligado = a.statusPrograma === 'Desligado';
+          const isRisco = a.totalFaltas >= 1 || a.totalReagendamentos >= 2;
+          return {
+            id: a.id,
+            title: a.nome,
+            subtitle: `${a.negocio} · ${a.statusPrograma}`,
+            status: `Faltas: ${a.totalFaltas}/2 · Reag.: ${a.totalReagendamentos}/3`,
+            variant: (isDesligado ? 'danger' : isRisco ? 'warning' : 'success') as 'success' | 'danger' | 'warning' | 'neutral' | 'accent',
+          };
+        }
+        return {
+          id: a.id,
+          title: a.nome,
+          subtitle: `${a.negocio} · ${a.trilha || 'Sem trilha'} · Faltas: ${a.totalFaltas}/2`,
+          status: modalEstrat.tipo === 'pendencias' ? (a.statusSincronizacaoSIG || 'pendente') : a.statusPrograma,
+          variant: (a.statusPrograma === 'Desligado' ? 'danger' : a.totalFaltas > 0 ? 'warning' : 'neutral') as 'success' | 'danger' | 'warning' | 'neutral' | 'accent',
+        };
+      });
   };
 
   const tabs = [
@@ -697,6 +765,42 @@ export const SuperAdminView: React.FC = () => {
         }
       >
         <div className="space-y-3">
+          {(modalEstrat.tipo === 'trilha' || modalEstrat.tipo === 'mei' || modalEstrat.tipo === 'assiduidade') && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(modalEstrat.tipo === 'trilha'
+                ? [
+                    { id: 'todos', label: 'Todas' },
+                    { id: 'ideacao', label: `Ideação (${estratTrilha.ideacao})` },
+                    { id: 'operacao', label: `Operação (${estratTrilha.operacao})` },
+                    { id: 'tracao', label: `Tração (${estratTrilha.tracao})` },
+                  ]
+                : modalEstrat.tipo === 'mei'
+                ? [
+                    { id: 'todos', label: 'Todos' },
+                    { id: 'formalizados', label: `Formalizados (${estratMei.formalizados})` },
+                    { id: 'emAnalise', label: `Em Análise (${estratMei.emAnalise})` },
+                    { id: 'informais', label: `Informais (${estratMei.informais})` },
+                  ]
+                : [
+                    { id: 'todos', label: 'Todos' },
+                    { id: 'semFaltas', label: `Regulares (${estratAssiduidade.semFaltas})` },
+                    { id: 'emRisco', label: `Em Risco (${estratAssiduidade.emRisco})` },
+                    { id: 'desligados', label: `Desligados (${estratAssiduidade.desligados})` },
+                  ]
+              ).map((opt) => (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  size="xs"
+                  variant={filtroCatEstrat === opt.id ? 'primary' : 'outline'}
+                  onClick={() => setFiltroCatEstrat(opt.id)}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
+          )}
+
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" strokeWidth={1.75} />
             <Input

@@ -967,19 +967,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setDiarios(prev => [novoDiario, ...prev]);
 
+    const hoje = new Date();
+    const hojeISO = hoje.toISOString().split('T')[0];
+    const d30 = new Date(hoje);
+    d30.setDate(d30.getDate() + 30);
+    const d60 = new Date(hoje);
+    d60.setDate(d60.getDate() + 60);
+
     setAlunos(prev => prev.map(a => {
       if (a.id === entrada.alunoId) {
+        const isEncontro6 = entrada.numeroEncontro === 6;
+        const novosEncontros = isEncontro6 ? Math.max(a.encontrosRealizados, 6) : a.encontrosRealizados;
+        let novoStatus = a.statusPrograma;
+
+        if (isEncontro6) {
+          novoStatus = entrada.statusFormalizacaoMei === 'MEI Aberto e Ativo' ? 'MEI Formalizado' : 'Concluído';
+        } else if (entrada.statusFormalizacaoMei === 'MEI Aberto e Ativo') {
+          novoStatus = 'MEI Formalizado';
+        } else if (a.statusPrograma === 'MEI Formalizado') {
+          novoStatus = novosEncontros >= 6
+            ? 'Concluído'
+            : (`Em Trilha (Encontro ${Math.min(6, Math.max(1, novosEncontros))})` as Aluno['statusPrograma']);
+        }
+
         return {
           ...a,
           statusMei: entrada.statusFormalizacaoMei,
-          historicoNotas: entrada.diagnosticoResumo
+          historicoNotas: entrada.diagnosticoResumo,
+          encontrosRealizados: novosEncontros,
+          statusPrograma: novoStatus,
+          dataConclusao: isEncontro6 ? (a.dataConclusao || hojeISO) : a.dataConclusao,
+          dataFollowUp30d: isEncontro6 ? (a.dataFollowUp30d || d30.toISOString().split('T')[0]) : a.dataFollowUp30d,
+          dataFollowUp60d: isEncontro6 ? (a.dataFollowUp60d || d60.toISOString().split('T')[0]) : a.dataFollowUp60d,
         };
       }
       return a;
     }));
 
     adicionarLogAuditoria('Registro no Diário de Bordo', `Encontro ${entrada.numeroEncontro} registrado para aluno ID ${entrada.alunoId}`);
-    setAlertaGlobal('Prontuário registrado com sucesso no Diário de Bordo.');
+    setAlertaGlobal(
+      entrada.numeroEncontro === 6
+        ? 'Encontro 6 registrado! Empreendedor concluído e incluído na Fila Anti-Limbo (30/60d).'
+        : 'Prontuário registrado com sucesso no Diário de Bordo.'
+    );
   };
 
   // ANEXAR PDF DO DIAGNÓSTICO (SUBSTITUI QUESTIONÁRIO LONGO)
@@ -1034,7 +1064,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const getAlunosPassivos = (): Aluno[] => {
     const hoje = new Date();
     return alunos.filter(a => {
-      if (a.statusPrograma === 'Concluído' || a.statusPrograma === 'Desligado') return false;
+      if (
+        a.statusPrograma === 'Concluído' ||
+        a.statusPrograma === 'MEI Formalizado' ||
+        a.statusPrograma === 'Desligado' ||
+        a.encontrosRealizados >= 6
+      ) {
+        return false;
+      }
 
       // Verifica o último agendamento ou se não tem nenhum futuro
       const agsDoAluno = agendamentos.filter(ag => ag.alunoId === a.id && ag.status !== 'cancelado');
@@ -1097,10 +1134,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const atualizarStatusMei = (alunoId: string, statusMei: StatusMEI) => {
     setAlunos(prev => prev.map(a => {
       if (a.id === alunoId) {
+        let novoStatusPrograma = a.statusPrograma;
+        if (statusMei === 'MEI Aberto e Ativo') {
+          novoStatusPrograma = 'MEI Formalizado';
+        } else if (a.statusPrograma === 'MEI Formalizado') {
+          novoStatusPrograma = a.encontrosRealizados >= 6
+            ? 'Concluído'
+            : (`Em Trilha (Encontro ${Math.min(6, Math.max(1, a.encontrosRealizados))})` as Aluno['statusPrograma']);
+        }
         return {
           ...a,
           statusMei,
-          statusPrograma: statusMei === 'MEI Aberto e Ativo' ? 'MEI Formalizado' : a.statusPrograma
+          statusPrograma: novoStatusPrograma
         };
       }
       return a;

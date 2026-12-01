@@ -10,7 +10,7 @@ import {
   BarChart3, Clock, TrendingUp, FileSpreadsheet,
   AlertTriangle, CheckCircle2, Users, Target, Calendar,
   Activity, Building2, Lock, Unlock, Plus, Trash2, Printer, Layers,
-  Search
+  Search, MessageSquare, Check
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -20,11 +20,20 @@ export const RegisView: React.FC = () => {
   const {
     alunos, agendamentos, diarios, consultores, activeTab, setActiveTab,
     atualizarStatusMei, bloqueios, adicionarBloqueioAgenda, removerBloqueioAgenda,
-    getAlunosPassivos, gradeAbertaAte, setGradeAbertaAte
+    getAlunosPassivos, gradeAbertaAte, setGradeAbertaAte,
+    dispararMensagemWhatsApp, adicionarLogAuditoria
   } = useApp();
 
   const [filtroFunil, setFiltroFunil] = useState<string>('todos');
   const [showModalImpressaoABNT, setShowModalImpressaoABNT] = useState(false);
+  const [followUpsRegistrados, setFollowUpsRegistrados] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('conex_hub_followups_registrados');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
 
   const [modalEstrat, setModalEstrat] = useState<{
     aberta: boolean;
@@ -74,12 +83,70 @@ export const RegisView: React.FC = () => {
   const alunosRiscoPreventivo = alunos.filter(
     (a) => (a.totalFaltas === 1 || a.totalReagendamentos === 2) && a.statusPrograma !== 'Desligado'
   );
-  const filaAntiLimbo = alunos.filter((a) => a.statusPrograma === 'Concluído' || a.dataFollowUp30d);
+  const filaAntiLimbo = alunos.filter((a) => a.statusPrograma === 'Concluído' || a.statusPrograma === 'MEI Formalizado' || a.dataFollowUp30d);
+
+  // Classificação mutuamente exclusiva de Trilhas (sem dupla contagem)
+  const getTrilhaGrupo = (a: typeof alunos[number]): 'ideacao' | 'operacao' | 'tracao' | null => {
+    if (a.trilha === 'Trilha 1 (Ideação)') return 'ideacao';
+    if (a.trilha === 'Trilha 2 (Operação)') return 'operacao';
+    if (a.trilha === 'Trilha 3 (Tração)') return 'tracao';
+    if (!a.trilha) {
+      if (a.statusPrograma.includes('1')) return 'ideacao';
+      if (a.statusPrograma.includes('2') || a.statusPrograma.includes('3')) return 'operacao';
+      if (a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')) return 'tracao';
+    }
+    return null;
+  };
 
   const estratTrilha = {
-    ideacao: alunos.filter((a) => a.trilha === 'Trilha 1 (Ideação)' || (!a.trilha && a.statusPrograma.includes('1'))).length,
-    operacao: alunos.filter((a) => a.trilha === 'Trilha 2 (Operação)' || a.statusPrograma.includes('2') || a.statusPrograma.includes('3')).length,
-    tracao: alunos.filter((a) => a.trilha === 'Trilha 3 (Tração)' || a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')).length,
+    ideacao: alunos.filter((a) => getTrilhaGrupo(a) === 'ideacao').length,
+    operacao: alunos.filter((a) => getTrilhaGrupo(a) === 'operacao').length,
+    tracao: alunos.filter((a) => getTrilhaGrupo(a) === 'tracao').length,
+  };
+
+  const formatarDataBR = (iso?: string): string => {
+    if (!iso) return '—';
+    const partes = iso.split('-');
+    if (partes.length !== 3) return iso;
+    return `${partes[2]}/${partes[1]}/${partes[0]}`;
+  };
+
+  const getHorasExecutadasAluno = (alunoId: string): number =>
+    agendamentos
+      .filter((ag) => ag.alunoId === alunoId && ag.status === 'realizado')
+      .reduce((acc, curr) => acc + (curr.tipo === 'triagem' || curr.tipo === 'diagnostico_1h' ? 1 : 2), 0);
+
+  const getAssiduidadeAluno = (alunoId: string, totalFaltasAluno: number): { taxa: number; realizadas: number; faltas: number } => {
+    const realizadas = agendamentos.filter((ag) => ag.alunoId === alunoId && ag.status === 'realizado').length;
+    const faltasAg = agendamentos.filter(
+      (ag) => ag.alunoId === alunoId && (ag.status === 'falta_injustificada' || ag.status === 'cancelado_menos_24h')
+    ).length;
+    const faltas = Math.max(faltasAg, totalFaltasAluno);
+    const total = realizadas + faltas;
+    const taxa = total > 0 ? Math.round((realizadas / total) * 100) : 100;
+    return { taxa, realizadas, faltas };
+  };
+
+  const handleRegistrarFollowUp = (aluno: typeof alunos[number]) => {
+    setFollowUpsRegistrados((prev) => {
+      const next = { ...prev, [aluno.id]: true };
+      try {
+        localStorage.setItem('conex_hub_followups_registrados', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+    adicionarLogAuditoria('Follow-up Anti-Limbo Registrado', `Contato pós-trilha (30/60d) registrado para ${aluno.nome}`);
+    toast.success(`Follow-up de ${aluno.nome} registrado com sucesso.`);
+  };
+
+  const handleWhatsAppFollowUp = async (aluno: typeof alunos[number]) => {
+    const texto = `Olá, ${aluno.nome}! Aqui é da Coordenação do Co.Nexo SENAC SAJ. Estamos fazendo o acompanhamento pós-trilha (30/60 dias) do seu negócio (${aluno.negocio}). Como estão as vendas e a formalização MEI?`;
+    const res = await dispararMensagemWhatsApp({ alunoId: aluno.id, texto, tipo: 'lembrete' });
+    if (res.success) {
+      handleRegistrarFollowUp(aluno);
+    }
   };
 
   const contagemFunil = {
@@ -156,6 +223,11 @@ export const RegisView: React.FC = () => {
     if (!matchBusca) return false;
     if (modalEstrat.tipo === 'conversao_mei') return a.statusMei === 'MEI Aberto e Ativo' || a.statusMei === 'Em Análise / Documentação';
     if (modalEstrat.tipo === 'retencao') return a.statusPrograma === 'Desligado' || a.totalFaltas >= 1;
+    if (modalEstrat.tipo === 'horas') return getHorasExecutadasAluno(a.id) > 0;
+    if (modalEstrat.tipo === 'assiduidade') {
+      const info = getAssiduidadeAluno(a.id, a.totalFaltas);
+      return info.realizadas > 0 || info.faltas > 0;
+    }
     return true;
   });
 
@@ -560,23 +632,43 @@ export const RegisView: React.FC = () => {
                       <th className="py-2.5 px-4">Follow-up 30d</th>
                       <th className="py-2.5 px-4">Follow-up 60d</th>
                       <th className="py-2.5 px-4">Status MEI</th>
+                      <th className="py-2.5 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle tabular-nums">
-                    {filaAntiLimbo.map((a) => (
-                      <tr key={a.id} className="hover:bg-subtle/40">
-                        <td className="py-3 px-4">
-                          <div className="font-medium text-foreground">{a.nome}</div>
-                          <div className="text-[11px] text-foreground-muted">{a.negocio}</div>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-foreground-secondary">{a.dataConclusao || '—'}</td>
-                        <td className="py-3 px-4 font-mono text-foreground-secondary">{a.dataFollowUp30d || '—'}</td>
-                        <td className="py-3 px-4 font-mono text-foreground-secondary">{a.dataFollowUp60d || '—'}</td>
-                        <td className="py-3 px-4">
-                          <Badge variant={a.statusMei === 'MEI Aberto e Ativo' ? 'success' : 'neutral'}>{a.statusMei}</Badge>
-                        </td>
-                      </tr>
-                    ))}
+                    {filaAntiLimbo.map((a) => {
+                      const contatado = !!followUpsRegistrados[a.id];
+                      return (
+                        <tr key={a.id} className="hover:bg-subtle/40">
+                          <td className="py-3 px-4">
+                            <div className="font-medium text-foreground">{a.nome}</div>
+                            <div className="text-[11px] text-foreground-muted">{a.negocio}</div>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-foreground-secondary whitespace-nowrap">{formatarDataBR(a.dataConclusao)}</td>
+                          <td className="py-3 px-4 font-mono text-foreground-secondary whitespace-nowrap">{formatarDataBR(a.dataFollowUp30d)}</td>
+                          <td className="py-3 px-4 font-mono text-foreground-secondary whitespace-nowrap">{formatarDataBR(a.dataFollowUp60d)}</td>
+                          <td className="py-3 px-4">
+                            <Badge variant={a.statusMei === 'MEI Aberto e Ativo' ? 'success' : 'neutral'}>{a.statusMei}</Badge>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button variant="outline" size="xs" onClick={() => handleWhatsAppFollowUp(a)}>
+                                <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                WhatsApp
+                              </Button>
+                              {contatado ? (
+                                <Badge variant="success" dot>Contatado</Badge>
+                              ) : (
+                                <Button variant="primary" size="xs" onClick={() => handleRegistrarFollowUp(a)}>
+                                  <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                  Registrar
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -660,19 +752,54 @@ export const RegisView: React.FC = () => {
             {alunosEstrat.length === 0 ? (
               <div className="p-6 text-center text-xs text-foreground-muted">Nenhum registro encontrado.</div>
             ) : (
-              alunosEstrat.map((a) => (
-                <div key={a.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-surface hover:bg-subtle/40 tabular-nums">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-foreground truncate">{a.nome}</div>
-                    <div className="text-[11px] text-foreground-muted truncate">
-                      {a.negocio} · Encontros: {a.encontrosRealizados}/6 · Faltas: {a.totalFaltas}/2
+              alunosEstrat.map((a) => {
+                const horasAluno = getHorasExecutadasAluno(a.id);
+                const assidAluno = getAssiduidadeAluno(a.id, a.totalFaltas);
+                const badgeLabel =
+                  modalEstrat.tipo === 'conversao_mei'
+                    ? a.statusMei
+                    : modalEstrat.tipo === 'horas'
+                    ? `${horasAluno}h executadas`
+                    : modalEstrat.tipo === 'assiduidade'
+                    ? `${assidAluno.taxa}% assiduidade`
+                    : modalEstrat.tipo === 'trilhas'
+                    ? a.trilha || 'Sem trilha'
+                    : a.statusPrograma;
+
+                const badgeVariant =
+                  modalEstrat.tipo === 'assiduidade'
+                    ? assidAluno.faltas >= 2
+                      ? 'danger'
+                      : assidAluno.faltas === 1
+                      ? 'warning'
+                      : 'success'
+                    : modalEstrat.tipo === 'horas'
+                    ? 'accent'
+                    : a.statusPrograma === 'Desligado'
+                    ? 'danger'
+                    : a.statusMei === 'MEI Aberto e Ativo'
+                    ? 'success'
+                    : 'neutral';
+
+                return (
+                  <div key={a.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-surface hover:bg-subtle/40 tabular-nums">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-foreground truncate">{a.nome}</div>
+                      <div className="text-[11px] text-foreground-muted truncate">
+                        {a.negocio} · Encontros: {a.encontrosRealizados}/6
+                        {modalEstrat.tipo === 'horas'
+                          ? ` · Horas: ${horasAluno}h`
+                          : modalEstrat.tipo === 'assiduidade'
+                          ? ` · Realizadas: ${assidAluno.realizadas} · Faltas: ${assidAluno.faltas}/2`
+                          : ` · Faltas: ${a.totalFaltas}/2`}
+                      </div>
                     </div>
+                    <Badge variant={badgeVariant}>
+                      {badgeLabel}
+                    </Badge>
                   </div>
-                  <Badge variant={a.statusPrograma === 'Desligado' ? 'danger' : a.statusMei === 'MEI Aberto e Ativo' ? 'success' : 'neutral'}>
-                    {modalEstrat.tipo === 'conversao_mei' ? a.statusMei : a.statusPrograma}
-                  </Badge>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
