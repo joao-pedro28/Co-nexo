@@ -1,57 +1,118 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { useApp } from '../context/AppContext';
-import { Role, UsuarioSistema } from '../types';
-import { 
-  Crown, ShieldCheck, Users, Activity, Database, RefreshCw, 
-  Download, Upload, Eye, UserPlus, CheckCircle2, XCircle, Search, 
-  Clock, Lock, Smartphone, AlertTriangle, Layers, Calendar
+import { Role } from '../types';
+import {
+  Badge, Button, Card, CardContent, CardHeader, CardTitle, CardDescription,
+  ConfirmDialog, Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard
+} from '../components/ui';
+import { cn } from '../lib/utils';
+import {
+  Users, Activity, Database, RefreshCw, Download, Upload, Eye,
+  UserPlus, CheckCircle2, XCircle, Search, Clock, AlertTriangle,
+  Layers, ChevronRight
 } from 'lucide-react';
+import { toast } from 'sonner';
+
+type EstratTipo = 'operadores' | 'empreendedores' | 'desligamentos' | 'pendencias' | 'trilha' | 'mei' | 'assiduidade' | null;
 
 export const SuperAdminView: React.FC = () => {
-  const { 
-    usuarios, auditoria, alunos, agendamentos, bloqueios,
+  const {
+    usuarios, auditoria, alunos,
     alternarStatusUsuario, adicionarUsuario, simularRole,
+    removerUsuarioPreservandoDados, restaurarUsuarioRemovido,
     exportarBackupCloud, restaurarBackupCloud, resetarDadosDemo,
     activeTab, setActiveTab
   } = useApp();
 
+  const [listRef] = useAutoAnimate<HTMLTableSectionElement>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [buscaUsuario, setBuscaUsuario] = useState('');
   const [filtroRoleAuditoria, setFiltroRoleAuditoria] = useState<string>('todos');
   const [modalNovoUsuario, setModalNovoUsuario] = useState(false);
+  const [mostrarRemovidos, setMostrarRemovidos] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [usuarioParaRemover, setUsuarioParaRemover] = useState<{ id: string; nome: string } | null>(null);
+
   const [novoNome, setNovoNome] = useState('');
   const [novoEmail, setNovoEmail] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
   const [novoCargo, setNovoCargo] = useState('');
   const [novoRole, setNovoRole] = useState<Role>('max');
 
-  // Métricas Globais
-  const totalUsuariosAtivos = usuarios.filter(u => u.ativo).length;
-  const totalAlunosAtivos = alunos.filter(a => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído').length;
-  const totalDesligados = alunos.filter(a => a.statusPrograma === 'Desligado').length;
-  const pendenciasSIG = alunos.filter(a => a.statusSincronizacaoSIG !== 'sincronizado').length;
+  const [modalEstrat, setModalEstrat] = useState<{
+    aberta: boolean;
+    tipo: EstratTipo;
+    titulo: string;
+    subtitulo: string;
+  }>({ aberta: false, tipo: null, titulo: '', subtitulo: '' });
+  const [buscaEstrat, setBuscaEstrat] = useState('');
 
-  const usuariosFiltrados = usuarios.filter(u => 
+  // Métricas Globais
+  const operadoresAtivosList = usuarios.filter((u) => !u.removido);
+  const operadoresRemovidosList = usuarios.filter((u) => u.removido);
+  const totalUsuariosAtivos = operadoresAtivosList.filter((u) => u.ativo).length;
+  const totalAlunosAtivos = alunos.filter((a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído').length;
+  const totalDesligados = alunos.filter((a) => a.statusPrograma === 'Desligado').length;
+  const pendenciasSIG = alunos.filter((a) => a.statusSincronizacaoSIG !== 'sincronizado').length;
+
+  const estratTrilha = {
+    ideacao: alunos.filter((a) => a.trilha === 'Trilha 1 (Ideação)' || (!a.trilha && a.statusPrograma.includes('1'))).length,
+    operacao: alunos.filter((a) => a.trilha === 'Trilha 2 (Operação)' || a.statusPrograma.includes('2') || a.statusPrograma.includes('3')).length,
+    tracao: alunos.filter((a) => a.trilha === 'Trilha 3 (Tração)' || a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')).length,
+  };
+
+  const estratMei = {
+    formalizados: alunos.filter((a) => a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado').length,
+    emAnalise: alunos.filter((a) => a.statusMei === 'Em Análise / Documentação').length,
+    informais: alunos.filter((a) => a.statusMei === 'Informal / Sem CNPJ' || !a.statusMei).length,
+  };
+
+  const estratAssiduidade = {
+    semFaltas: alunos.filter((a) => a.totalFaltas === 0 && a.statusPrograma !== 'Desligado').length,
+    emRisco: alunos.filter((a) => (a.totalFaltas === 1 || a.totalReagendamentos >= 2) && a.statusPrograma !== 'Desligado').length,
+    desligados: totalDesligados,
+  };
+
+  const usuariosFiltrados = operadoresAtivosList.filter((u) =>
     u.nome.toLowerCase().includes(buscaUsuario.toLowerCase()) ||
     u.email.toLowerCase().includes(buscaUsuario.toLowerCase()) ||
     u.cargo.toLowerCase().includes(buscaUsuario.toLowerCase())
   );
 
-  const logsFiltrados = auditoria.filter(log => {
+  const logsFiltrados = auditoria.filter((log) => {
     if (filtroRoleAuditoria === 'todos') return true;
+    if (filtroRoleAuditoria === 'aline') return log.role === 'aline' || log.role === 'laize';
     return log.role === filtroRoleAuditoria;
   });
 
   const handleCriarUsuario = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!novoNome || !novoEmail || !novaSenha || !novoCargo || !novoRole) return;
+    if (!novoNome.trim() || !novoEmail.trim() || !novaSenha.trim() || !novoCargo.trim() || !novoRole) {
+      toast.error('Preencha todos os campos obrigatórios.');
+      return;
+    }
+
+    const emailNormalizado = novoEmail.trim().toLowerCase();
+    const emailDuplicado = usuarios.some((u) => u.email.trim().toLowerCase() === emailNormalizado);
+    if (emailDuplicado) {
+      toast.error('Já existe um operador cadastrado com este e-mail institucional.');
+      return;
+    }
+
+    if (novaSenha.trim().length < 4) {
+      toast.error('A senha temporária deve conter no mínimo 4 caracteres.');
+      return;
+    }
 
     adicionarUsuario({
-      nome: novoNome,
-      email: novoEmail,
+      nome: novoNome.trim(),
+      email: novoEmail.trim(),
       senha: novaSenha,
-      cargo: novoCargo,
+      cargo: novoCargo.trim(),
       role: novoRole,
-      ativo: true
+      ativo: true,
     });
 
     setNovoNome('');
@@ -61,506 +122,631 @@ export const SuperAdminView: React.FC = () => {
     setModalNovoUsuario(false);
   };
 
+  const handleImportarBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ok = restaurarBackupCloud(String(reader.result || ''));
+      if (!ok) {
+        toast.error('Arquivo de backup inválido. Selecione um JSON exportado pelo Co.Nexo.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const openEstrat = (tipo: EstratTipo, titulo: string, subtitulo: string) => {
+    setBuscaEstrat('');
+    setModalEstrat({ aberta: true, tipo, titulo, subtitulo });
+  };
+
+  const getEstratItems = () => {
+    const q = buscaEstrat.toLowerCase();
+    if (modalEstrat.tipo === 'operadores') {
+      return operadoresAtivosList
+        .filter((u) => u.nome.toLowerCase().includes(q) || u.cargo.toLowerCase().includes(q))
+        .map((u) => ({
+          id: u.id,
+          title: u.nome,
+          subtitle: `${u.cargo} · ${u.email}`,
+          status: u.ativo ? 'Ativo' : 'Inativo',
+          variant: (u.ativo ? 'success' : 'danger') as 'success' | 'danger',
+        }));
+    }
+
+    const base =
+      modalEstrat.tipo === 'desligamentos'
+        ? alunos.filter((a) => a.statusPrograma === 'Desligado')
+        : modalEstrat.tipo === 'pendencias'
+        ? alunos.filter((a) => a.statusSincronizacaoSIG !== 'sincronizado')
+        : modalEstrat.tipo === 'empreendedores'
+        ? alunos.filter((a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído')
+        : alunos;
+
+    return base
+      .filter((a) => a.nome.toLowerCase().includes(q) || a.negocio.toLowerCase().includes(q))
+      .map((a) => ({
+        id: a.id,
+        title: a.nome,
+        subtitle: `${a.negocio} · ${a.trilha || 'Sem trilha'} · Faltas: ${a.totalFaltas}/2`,
+        status: modalEstrat.tipo === 'pendencias' ? (a.statusSincronizacaoSIG || 'pendente') : a.statusPrograma,
+        variant: (a.statusPrograma === 'Desligado' ? 'danger' : a.totalFaltas > 0 ? 'warning' : 'neutral') as 'danger' | 'warning' | 'neutral',
+      }));
+  };
+
+  const tabs = [
+    { id: 'operadores', label: 'Operadores & Acessos', icon: <Users className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'auditoria', label: 'Logs de Auditoria', icon: <Clock className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'simulador', label: 'Simulador de Perfis', icon: <Eye className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+  ];
+
+  const totalAlunosBase = Math.max(alunos.length, 1);
+
   return (
-    <div className="space-y-6 animate-fadeIn pb-12 font-['Inter']">
-      {/* 1. CABEÇALHO DO SUPER ADMIN */}
-      <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-[#004B8D] rounded-3xl p-6 sm:p-8 text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-purple-500/30 border border-purple-400/40 text-purple-200">
-              Diretoria & Governança SENAC SAJ
+    <div className="space-y-6 pb-8">
+      <PageHeader
+        eyebrow="Diretoria & Governança · SENAC SAJ"
+        title="Painel do Administrador Supremo"
+        description="Supervisão corporativa, controle de operadores, auditoria de segurança e integridade das regras do Programa Co.Nexo."
+        actions={
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              onChange={handleImportarBackup}
+              className="hidden"
+            />
+            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Restaurar Backup
+            </Button>
+            <Button variant="outline" size="sm" onClick={exportarBackupCloud}>
+              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Exportar Backup
+            </Button>
+            <Button variant="danger" size="sm" onClick={() => setConfirmResetOpen(true)}>
+              <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Resetar Demo
+            </Button>
+          </>
+        }
+      />
+
+      {/* KPIs Globais */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard
+          label="Operadores Ativos"
+          value={`${totalUsuariosAtivos}/${operadoresAtivosList.length}`}
+          meta="Equipe habilitada"
+          actionLabel="Detalhes"
+          tone="accent"
+          icon={<Users className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('operadores', 'Estratificação de Operadores', 'Distribuição de operadores por cargo e status de acesso.')}
+        />
+        <StatCard
+          label="Empreendedores Ativos"
+          value={totalAlunosAtivos}
+          meta={`Base total: ${alunos.length}`}
+          actionLabel="Detalhes"
+          tone="success"
+          icon={<Activity className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('empreendedores', 'Empreendedores Ativos', 'Lista consolidada de mentorados ativos em acompanhamento.')}
+        />
+        <StatCard
+          label="Desligamentos"
+          value={totalDesligados}
+          meta="Regra 2 faltas / 3 reagend."
+          actionLabel="Detalhes"
+          tone={totalDesligados > 0 ? 'danger' : 'neutral'}
+          icon={<AlertTriangle className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('desligamentos', 'Empreendedores Desligados', 'Registros encerrados por descumprimento de assiduidade.')}
+        />
+        <StatCard
+          label="Pendências SIG"
+          value={pendenciasSIG}
+          meta="Sincronização acadêmica"
+          actionLabel="Detalhes"
+          tone={pendenciasSIG > 0 ? 'warning' : 'neutral'}
+          icon={<Database className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('pendencias', 'Pendências de Sincronização SIG', 'Alunos com abertura, ajuste de data ou encerramento pendente no SIG.')}
+        />
+      </div>
+
+      {/* Blocos de Distribuição */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <Card interactive onClick={() => openEstrat('trilha', 'Distribuição por Trilhas', 'Alocação dos mentorados nas trilhas do programa.')} className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
+              Trilhas do Programa
             </span>
-            <span className="text-purple-300">•</span>
-            <span className="text-xs text-purple-200">Nível Máximo de Acesso</span>
+            <ChevronRight className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold font-['Montserrat'] tracking-tight flex items-center gap-3">
-            <Crown className="w-8 h-8 text-yellow-400" />
-            Painel do Administrador Supremo
-          </h1>
-          <p className="text-xs sm:text-sm text-purple-200/90 mt-1 max-w-2xl">
-            Supervisão corporativa, controle de operadores, auditoria de segurança e integridade das regras do Programa Co.Nexo.
-          </p>
-        </div>
+          <div className="space-y-2 text-xs tabular-nums">
+            {[
+              { label: 'Trilha 1 · Ideação', val: estratTrilha.ideacao },
+              { label: 'Trilha 2 · Operação', val: estratTrilha.operacao },
+              { label: 'Trilha 3 · Tração', val: estratTrilha.tracao },
+            ].map((row) => (
+              <div key={row.label} className="space-y-1">
+                <div className="flex justify-between text-foreground-secondary">
+                  <span className="truncate">{row.label}</span>
+                  <span className="font-medium text-foreground">{row.val}</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-subtle overflow-hidden">
+                  <div className="h-full bg-accent rounded-full" style={{ width: `${Math.min(100, (row.val / totalAlunosBase) * 100)}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={exportarBackupCloud}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-all border border-white/20 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>Exportar Backup</span>
-          </button>
-          <button
-            onClick={resetarDadosDemo}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-bold transition-all border border-amber-400/30 cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Resetar Demo</span>
-          </button>
-        </div>
+        <Card interactive onClick={() => openEstrat('mei', 'Formalização MEI', 'Panorama de formalização dos empreendedores.')} className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold text-foreground">Formalização MEI</span>
+            <ChevronRight className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
+          </div>
+          <div className="space-y-2 text-xs tabular-nums">
+            <div className="flex items-center justify-between">
+              <span className="text-foreground-secondary">MEI Ativo</span>
+              <Badge variant="success">{estratMei.formalizados}</Badge>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-foreground-secondary">Em Análise</span>
+              <Badge variant="warning">{estratMei.emAnalise}</Badge>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-foreground-secondary">Informal / Sem CNPJ</span>
+              <Badge variant="neutral">{estratMei.informais}</Badge>
+            </div>
+          </div>
+        </Card>
+
+        <Card interactive onClick={() => openEstrat('assiduidade', 'Assiduidade Global', 'Indicadores de risco preventivo e desligamento.')} className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold text-foreground">Assiduidade Global</span>
+            <ChevronRight className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
+          </div>
+          <div className="space-y-2 text-xs tabular-nums">
+            <div className="flex items-center justify-between">
+              <span className="text-foreground-secondary">Regular (0 faltas)</span>
+              <Badge variant="success">{estratAssiduidade.semFaltas}</Badge>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-foreground-secondary">Em Risco Preventivo</span>
+              <Badge variant="warning">{estratAssiduidade.emRisco}</Badge>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-foreground-secondary">Desligados</span>
+              <Badge variant="danger">{estratAssiduidade.desligados}</Badge>
+            </div>
+          </div>
+        </Card>
       </div>
 
-      {/* 2. CARDS DE KPIS GLOBAIS DE GOVERNANÇA */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Operadores Ativos</span>
-            <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 text-2xl font-bold text-slate-800 dark:text-white font-['Montserrat']">
-            {totalUsuariosAtivos} / {usuarios.length}
-          </div>
-          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-medium">
-            100% de conformidade com papéis
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Empreendedores Ativos</span>
-            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-[#004B8D] dark:text-[#A1D900]">
-              <Activity className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 text-2xl font-bold text-slate-800 dark:text-white font-['Montserrat']">
-            {totalAlunosAtivos}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            Total matriculados no Co.Nexo
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Desligamentos Totais</span>
-            <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 text-2xl font-bold text-slate-800 dark:text-white font-['Montserrat']">
-            {totalDesligados}
-          </div>
-          <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 font-medium">
-            2 faltas ou 3 reagendamentos
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Pendências SIG</span>
-            <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
-              <RefreshCw className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 text-2xl font-bold text-slate-800 dark:text-white font-['Montserrat']">
-            {pendenciasSIG}
-          </div>
-          <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-medium">
-            Ajustes e aberturas na Coordenação
-          </div>
-        </div>
-      </div>
-
-      {/* 3. NAVEGAÇÃO DE ABAS DO SUPER ADMIN */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6 text-sm font-semibold font-['Montserrat']">
-        <button
-          onClick={() => setActiveTab('operadores')}
-          className={`pb-3 border-b-2 flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === 'operadores'
-              ? 'border-purple-600 text-purple-600 dark:text-purple-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Gestão de Operadores ({usuarios.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('auditoria')}
-          className={`pb-3 border-b-2 flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === 'auditoria'
-              ? 'border-purple-600 text-purple-600 dark:text-purple-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
-        >
-          <Clock className="w-4 h-4" />
-          <span>Trilha de Auditoria ({auditoria.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('simulador')}
-          className={`pb-3 border-b-2 flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === 'simulador'
-              ? 'border-purple-600 text-purple-600 dark:text-purple-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
-        >
-          <Eye className="w-4 h-4" />
-          <span>Simulador de Perfis</span>
-        </button>
+      {/* Navegação por abas */}
+      <div className="border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
+        {tabs.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={cn(
+                'px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap cursor-pointer',
+                active
+                  ? 'border-accent text-foreground'
+                  : 'border-transparent text-foreground-secondary hover:text-foreground'
+              )}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ABA 1: OPERADORES */}
       {activeTab === 'operadores' && (
-        <div className="bg-white dark:bg-[#161B22] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <Card>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
             <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" strokeWidth={1.75} />
+              <Input
                 type="text"
                 placeholder="Buscar por nome, cargo ou e-mail..."
                 value={buscaUsuario}
                 onChange={(e) => setBuscaUsuario(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-900 dark:text-white"
+                className="pl-8 h-8"
               />
             </div>
+            <Button variant="primary" size="sm" onClick={() => setModalNovoUsuario(true)}>
+              <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Adicionar Operador
+            </Button>
+          </CardHeader>
 
-            <button
-              onClick={() => setModalNovoUsuario(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Adicionar Operador</span>
-            </button>
-          </div>
+          <CardContent className="p-0">
+            {usuariosFiltrados.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  title="Nenhum operador encontrado"
+                  description="Ajuste os termos de busca ou adicione um novo operador à equipe."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-subtle/60 text-foreground-muted font-medium border-b border-border-subtle">
+                    <tr>
+                      <th className="py-2.5 px-4">Operador</th>
+                      <th className="py-2.5 px-4">Cargo</th>
+                      <th className="py-2.5 px-4">Perfil</th>
+                      <th className="py-2.5 px-4">Último Acesso</th>
+                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody ref={listRef} className="divide-y divide-border-subtle">
+                    {usuariosFiltrados.map((u) => (
+                      <tr key={u.id} className="hover:bg-subtle/40 transition-colors">
+                        <td className="py-3 px-4 max-w-[220px]">
+                          <div className="font-medium text-foreground truncate">{u.nome}</div>
+                          <div className="text-[11px] text-foreground-muted truncate">{u.email}</div>
+                        </td>
+                        <td className="py-3 px-4 text-foreground-secondary max-w-[180px] truncate">{u.cargo}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant={u.role === 'superadmin' || u.role === 'regis' ? 'accent' : 'neutral'}>
+                            {u.role?.toUpperCase()}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-foreground-muted text-[11px] tabular-nums whitespace-nowrap">
+                          {u.ultimoAcesso || 'Nunca'}
+                        </td>
+                        <td className="py-3 px-4">
+                          {u.ativo ? (
+                            <Badge variant="success" dot>Ativo</Badge>
+                          ) : (
+                            <Badge variant="danger" dot>Inativo</Badge>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {u.role !== 'superadmin' && (
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                onClick={() => alternarStatusUsuario(u.id)}
+                              >
+                                {u.ativo ? 'Desativar' : 'Ativar'}
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="xs"
+                                onClick={() => setUsuarioParaRemover({ id: u.id, nome: u.nome })}
+                              >
+                                Remover
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider font-['Montserrat']">
-                <tr>
-                  <th className="py-3 px-4">Operador</th>
-                  <th className="py-3 px-4">Cargo / Função</th>
-                  <th className="py-3 px-4">Perfil (Role)</th>
-                  <th className="py-3 px-4">Último Acesso</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Ação</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                {usuariosFiltrados.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{u.nome}</div>
-                      <div className="text-[11px] text-slate-400">{u.email}</div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300">{u.cargo}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                        u.role === 'superadmin' ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800' :
-                        u.role === 'regis' ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300' :
-                        u.role === 'max' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' :
-                        u.role === 'aline' ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300' :
-                        'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
-                      }`}>
-                        {u.role.toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-500 text-[11px]">{u.ultimoAcesso}</td>
-                    <td className="py-3 px-4">
-                      {u.ativo ? (
-                        <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Ativo
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-rose-500 font-semibold">
-                          <XCircle className="w-3.5 h-3.5" /> Inativo
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {u.role !== 'superadmin' && (
-                        <button
-                          onClick={() => alternarStatusUsuario(u.id)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                            u.ativo 
-                              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100' 
-                              : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 hover:bg-emerald-100'
-                          }`}
-                        >
-                          {u.ativo ? 'Desativar' : 'Ativar'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+            {operadoresRemovidosList.length > 0 && (
+              <div className="p-4 border-t border-border-subtle bg-subtle/20">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-medium text-foreground truncate">
+                      Operadores Removidos ({operadoresRemovidosList.length})
+                    </span>
+                    <Badge variant="neutral">Histórico preservado</Badge>
+                  </div>
+                  <Button variant="ghost" size="xs" onClick={() => setMostrarRemovidos(!mostrarRemovidos)}>
+                    {mostrarRemovidos ? 'Ocultar' : 'Exibir Lista'}
+                  </Button>
+                </div>
+
+                {mostrarRemovidos && (
+                  <div className="mt-3 rounded-card border border-border-subtle overflow-hidden bg-surface">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-subtle/60 text-foreground-muted border-b border-border-subtle">
+                        <tr>
+                          <th className="py-2 px-3">Operador</th>
+                          <th className="py-2 px-3">Cargo</th>
+                          <th className="py-2 px-3">Remoção</th>
+                          <th className="py-2 px-3 text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-subtle">
+                        {operadoresRemovidosList.map((rem) => (
+                          <tr key={rem.id}>
+                            <td className="py-2 px-3">
+                              <div className="font-medium line-through text-foreground-muted">{rem.nome}</div>
+                              <div className="text-[11px] text-foreground-muted">{rem.email}</div>
+                            </td>
+                            <td className="py-2 px-3 text-foreground-secondary">{rem.cargo}</td>
+                            <td className="py-2 px-3 text-foreground-muted font-mono text-[11px] tabular-nums">
+                              {rem.dataRemocao || 'Preservado'}
+                            </td>
+                            <td className="py-2 px-3 text-right">
+                              <Button variant="outline" size="xs" onClick={() => restaurarUsuarioRemovido(rem.id)}>
+                                Restaurar
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      {/* ABA 2: TRILHA DE AUDITORIA */}
+      {/* ABA 2: AUDITORIA */}
       {activeTab === 'auditoria' && (
-        <div className="bg-white dark:bg-[#161B22] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <Card>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
             <div>
-              <h3 className="font-bold text-slate-900 dark:text-white font-['Montserrat']">
-                Logs Oficiais de Auditoria & Conformidade
-              </h3>
-              <p className="text-xs text-slate-500">
-                Registro inalterável de eventos operacionais, cancelamentos, faltas e alterações de agenda
-              </p>
+              <CardTitle>Logs de Auditoria &amp; Conformidade</CardTitle>
+              <CardDescription>
+                Registro de eventos operacionais, cancelamentos, faltas e alterações de agenda.
+              </CardDescription>
             </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500">Filtrar por Papel:</span>
-              <select
-                value={filtroRoleAuditoria}
-                onChange={(e) => setFiltroRoleAuditoria(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-800 dark:text-slate-200"
-              >
+            <div className="w-full sm:w-52">
+              <Select value={filtroRoleAuditoria} onChange={(e) => setFiltroRoleAuditoria(e.target.value)} className="h-8">
                 <option value="todos">Todos os Papéis</option>
                 <option value="superadmin">Super Admin</option>
                 <option value="regis">Régis (Gestão)</option>
                 <option value="max">Max (Recepção)</option>
-                <option value="aline">Aline / Laiza (Consultoria)</option>
-                <option value="arthur">Arthur (Mentorado)</option>
-              </select>
+                <option value="aline">Consultoria (Aline &amp; Laize)</option>
+                <option value="laize">Laize (Consultoria Noite)</option>
+                <option value="arthur">Mentorado</option>
+              </Select>
             </div>
-          </div>
+          </CardHeader>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider font-['Montserrat']">
-                <tr>
-                  <th className="py-3 px-4">Data / Hora</th>
-                  <th className="py-3 px-4">Usuário</th>
-                  <th className="py-3 px-4">Perfil</th>
-                  <th className="py-3 px-4">Ação Executada</th>
-                  <th className="py-3 px-4">Detalhes</th>
-                  <th className="py-3 px-4 text-right">Origem IP</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                {logsFiltrados.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-4 whitespace-nowrap text-slate-500">{log.dataHora}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white whitespace-nowrap">{log.usuarioNome}</td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                        {log.role}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-bold text-purple-700 dark:text-purple-300 whitespace-nowrap">
-                      {log.acao}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300">{log.detalhes}</td>
-                    <td className="py-3 px-4 text-right text-slate-400 font-mono text-[11px] whitespace-nowrap">{log.ip}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          <CardContent className="p-0">
+            {logsFiltrados.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  title="Nenhum registro de auditoria"
+                  description="Não existem eventos registrados para o papel selecionado."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-subtle/60 text-foreground-muted font-medium border-b border-border-subtle">
+                    <tr>
+                      <th className="py-2.5 px-4">Data / Hora</th>
+                      <th className="py-2.5 px-4">Usuário</th>
+                      <th className="py-2.5 px-4">Perfil</th>
+                      <th className="py-2.5 px-4">Ação</th>
+                      <th className="py-2.5 px-4">Detalhes</th>
+                      <th className="py-2.5 px-4 text-right">Origem</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {logsFiltrados.map((log) => (
+                      <tr key={log.id} className="hover:bg-subtle/40 transition-colors">
+                        <td className="py-2.5 px-4 whitespace-nowrap text-foreground-muted font-mono text-[11px] tabular-nums">
+                          {log.dataHora}
+                        </td>
+                        <td className="py-2.5 px-4 font-medium text-foreground whitespace-nowrap">
+                          {log.usuarioNome}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <Badge variant="neutral">{log.role || 'sistema'}</Badge>
+                        </td>
+                        <td className="py-2.5 px-4 font-medium text-accent-soft-text whitespace-nowrap">
+                          {log.acao}
+                        </td>
+                        <td className="py-2.5 px-4 text-foreground-secondary max-w-md">
+                          {log.detalhes}
+                        </td>
+                        <td className="py-2.5 px-4 text-right text-foreground-muted font-mono text-[11px] whitespace-nowrap">
+                          {log.ip || 'Local'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {/* ABA 3: SIMULADOR DE PERFIS */}
       {activeTab === 'simulador' && (
-        <div className="bg-white dark:bg-[#161B22] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Simulador de Perfis Operacionais</CardTitle>
+              <CardDescription>
+                Alterne para a visão de qualquer papel do sistema para auditoria funcional.
+              </CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {[
+                {
+                  role: 'regis' as Role,
+                  tag: 'Gestão',
+                  name: 'Régis Santos',
+                  desc: 'Metas trimestrais, abertura de calendário, bloqueios de agenda e fila anti-limbo.',
+                },
+                {
+                  role: 'max' as Role,
+                  tag: 'Recepção',
+                  name: 'Max Silva',
+                  desc: 'Grade de atendimentos, bloco de 6 sessões, lista de passivos e controle SIG.',
+                },
+                {
+                  role: 'aline' as Role,
+                  tag: 'Consultoria Tarde',
+                  name: 'Aline Silva',
+                  desc: 'Prontuário único, upload de PDF do diagnóstico, assiduidade e métricas E6 (Manhã/Tarde).',
+                },
+                {
+                  role: 'laize' as Role,
+                  tag: 'Consultoria Noite',
+                  name: 'Laize Oliveira',
+                  desc: 'Atendimentos noturnos (18h–22h), modelo de negócios, validação, vendas e prontuário.',
+                },
+                {
+                  role: 'arthur' as Role,
+                  tag: 'Mentorado',
+                  name: 'Arthur Santana',
+                  desc: 'Portal do empreendedor, agenda, tarefas do diário, simuladores e dúvidas.',
+                },
+              ].map((item) => (
+                <div
+                  key={item.role}
+                  className="p-4 rounded-card border border-border-subtle bg-subtle/30 flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <Badge variant="accent">{item.tag}</Badge>
+                    <h4 className="text-sm font-semibold text-foreground mt-2.5">{item.name}</h4>
+                    <p className="text-xs text-foreground-secondary mt-1 leading-relaxed">{item.desc}</p>
+                  </div>
+                  <Button variant="primary" size="sm" className="w-full" onClick={() => simularRole(item.role)}>
+                    Simular Visão
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* MODAL NOVO OPERADOR */}
+      <Dialog
+        open={modalNovoUsuario}
+        onOpenChange={setModalNovoUsuario}
+        title="Novo Operador do Sistema"
+        description="Cadastre credenciais de acesso para um membro da equipe SENAC SAJ."
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setModalNovoUsuario(false)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" size="sm" type="submit" form="form-novo-operador">
+              Salvar Operador
+            </Button>
+          </>
+        }
+      >
+        <form id="form-novo-operador" onSubmit={handleCriarUsuario} className="space-y-3.5">
           <div>
-            <h3 className="font-bold text-slate-900 dark:text-white font-['Montserrat']">
-              Simulador de Experiência dos Usuários (Live Preview)
-            </h3>
-            <p className="text-xs text-slate-500">
-              Alterne instantaneamente para a visão de qualquer operador sem perder as credenciais da Diretoria
-            </p>
+            <Label htmlFor="op-nome">Nome completo</Label>
+            <Input id="op-nome" value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Ex.: Carla Mendes" required />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="op-email">E-mail institucional</Label>
+              <Input id="op-email" type="email" value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} placeholder="carla@conexo.senac.br" required />
+            </div>
+            <div>
+              <Label htmlFor="op-senha">Senha temporária</Label>
+              <Input id="op-senha" type="password" minLength={4} value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} placeholder="Mínimo 4 caracteres" required />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="op-cargo">Cargo / Função</Label>
+              <Input id="op-cargo" value={novoCargo} onChange={(e) => setNovoCargo(e.target.value)} placeholder="Ex.: Consultora de Negócios" required />
+            </div>
+            <div>
+              <Label htmlFor="op-role">Perfil de Acesso</Label>
+              <Select id="op-role" value={novoRole || 'max'} onChange={(e) => setNovoRole(e.target.value as Role)}>
+                <option value="regis">Gestão (Admin)</option>
+                <option value="max">Recepção / Operação</option>
+                <option value="aline">Consultoria / Mentora</option>
+                <option value="arthur">Mentorado (Aluno)</option>
+              </Select>
+            </div>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* MODAL ESTRATIFICAÇÃO */}
+      <Dialog
+        open={modalEstrat.aberta}
+        onOpenChange={(open) => setModalEstrat((prev) => ({ ...prev, aberta: open }))}
+        title={modalEstrat.titulo}
+        description={modalEstrat.subtitulo}
+        maxWidth="xl"
+        footer={
+          <Button variant="outline" size="sm" onClick={() => setModalEstrat((prev) => ({ ...prev, aberta: false }))}>
+            Fechar
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" strokeWidth={1.75} />
+            <Input
+              value={buscaEstrat}
+              onChange={(e) => setBuscaEstrat(e.target.value)}
+              placeholder="Filtrar registros..."
+              className="pl-8 h-8"
+            />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-            <div className="p-5 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider font-['Montserrat']">
-                  Admin Gestor
-                </div>
-                <div className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                  Régis Santos
-                </div>
-                <div className="text-xs text-slate-500 mt-2">
-                  Gestão estratégica, metas trimestrais, abertura de calendário e bloqueios de agenda.
-                </div>
+          <div className="divide-y divide-border-subtle border border-border-subtle rounded-card overflow-hidden">
+            {getEstratItems().length === 0 ? (
+              <div className="p-6 text-center text-xs text-foreground-muted">
+                Nenhum registro encontrado para este filtro.
               </div>
-              <button
-                onClick={() => simularRole('regis')}
-                className="mt-4 w-full py-2.5 px-3 rounded-xl bg-[#004B8D] hover:bg-[#00386b] text-white text-xs font-bold transition-all cursor-pointer shadow-sm text-center"
-              >
-                Simular Visão de Régis
-              </button>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider font-['Montserrat']">
-                  Atendimento & Recepção
+            ) : (
+              getEstratItems().map((item) => (
+                <div key={item.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-surface hover:bg-subtle/40">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground truncate">{item.title}</div>
+                    <div className="text-[11px] text-foreground-muted truncate">{item.subtitle}</div>
+                  </div>
+                  <Badge variant={item.variant}>{item.status}</Badge>
                 </div>
-                <div className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                  Max Silva
-                </div>
-                <div className="text-xs text-slate-500 mt-2">
-                  Recepção, agendamento de blocos de 6 encontros, lista de passivos (&gt;15 dias) e controle SIG.
-                </div>
-              </div>
-              <button
-                onClick={() => simularRole('max')}
-                className="mt-4 w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm text-center"
-              >
-                Simular Visão de Max
-              </button>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider font-['Montserrat']">
-                  Consultoria de Negócios
-                </div>
-                <div className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                  Aline Silva & Laiza
-                </div>
-                <div className="text-xs text-slate-500 mt-2">
-                  Prontuário único, upload de PDF do diagnóstico, assiduidade em 1 clique e métricas E6.
-                </div>
-              </div>
-              <button
-                onClick={() => simularRole('aline')}
-                className="mt-4 w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm text-center"
-              >
-                Simular Visão das Consultoras
-              </button>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider font-['Montserrat']">
-                  Empreendedor Mentorado
-                </div>
-                <div className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                  Arthur Santana
-                </div>
-                <div className="text-xs text-slate-500 mt-2">
-                  Visualização de diagnóstico PDF, ferramentas práticas (preço, caixa) e Caderno de Empreendedor.
-                </div>
-              </div>
-              <button
-                onClick={() => simularRole('arthur')}
-                className="mt-4 w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm text-center"
-              >
-                Simular Visão de Arthur
-              </button>
-            </div>
+              ))
+            )}
           </div>
         </div>
-      )}
+      </Dialog>
 
-      {/* MODAL PARA ADICIONAR NOVO OPERADOR */}
-      {modalNovoUsuario && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#161B22] rounded-3xl max-w-md w-full p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-2xl animate-scaleUp">
-            <div className="flex justify-between items-center mb-5">
-              <h3 className="font-bold text-base text-slate-900 dark:text-white font-['Montserrat'] flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-purple-600" />
-                Cadastrar Novo Operador
-              </h3>
-              <button
-                onClick={() => setModalNovoUsuario(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
+      {/* CONFIRMAÇÕES VIA RADIX */}
+      <ConfirmDialog
+        open={!!usuarioParaRemover}
+        onOpenChange={(open) => !open && setUsuarioParaRemover(null)}
+        title="Remover operador da equipe ativa"
+        description={`Deseja remover ${usuarioParaRemover?.nome}? Todos os atendimentos, relatórios e prontuários históricos associados serão preservados.`}
+        confirmLabel="Remover Operador"
+        onConfirm={() => {
+          if (usuarioParaRemover) removerUsuarioPreservandoDados(usuarioParaRemover.id);
+        }}
+      />
 
-            <form onSubmit={handleCriarUsuario} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Nome Completo
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={novoNome}
-                  onChange={(e) => setNovoNome(e.target.value)}
-                  placeholder="Ex: Carlos Eduardo"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  E-mail de Acesso
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={novoEmail}
-                  onChange={(e) => setNovoEmail(e.target.value)}
-                  placeholder="exemplo@conexo.senac.br"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Senha Provisória
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={novaSenha}
-                  onChange={(e) => setNovaSenha(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Cargo / Descrição
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={novoCargo}
-                  onChange={(e) => setNovoCargo(e.target.value)}
-                  placeholder="Ex: Consultor de Vendas ou Apoio SIG"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Nível de Acesso (Role)
-                </label>
-                <select
-                  value={novoRole}
-                  onChange={(e) => setNovoRole(e.target.value as Role)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1117] text-slate-900 dark:text-white"
-                >
-                  <option value="regis">Régis (Administrador de Gestão)</option>
-                  <option value="max">Max (Recepção e Atendimento)</option>
-                  <option value="aline">Aline / Laiza (Consultorias)</option>
-                  <option value="arthur">Arthur (Aluno / Mentorado)</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setModalNovoUsuario(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold cursor-pointer"
-                >
-                  Salvar Operador
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmResetOpen}
+        onOpenChange={setConfirmResetOpen}
+        title="Resetar base de demonstração"
+        description="Esta ação restaurará todos os dados iniciais de demonstração e limpará alterações salvas localmente."
+        confirmLabel="Resetar Dados"
+        onConfirm={resetarDadosDemo}
+      />
     </div>
   );
 };

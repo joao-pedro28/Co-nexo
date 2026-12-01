@@ -1,69 +1,41 @@
 import React from 'react';
+import { cn } from '../lib/utils';
 
 interface CoNexoLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   variant?: 'light' | 'dark';
   withTagline?: boolean;
+  className?: string;
 }
 
-export const CoNexoLogo: React.FC<CoNexoLogoProps> = ({ 
-  size = 'md', 
-  variant = 'light',
-  withTagline = false 
+export const CoNexoLogo: React.FC<CoNexoLogoProps> = ({
+  size = 'md',
+  withTagline = false,
+  className,
 }) => {
   const sizeClasses = {
-    sm: {
-      title: 'text-lg',
-      sub: 'text-[9px]',
-      dot: 'w-1.5 h-1.5',
-      gap: 'gap-1.5'
-    },
-    md: {
-      title: 'text-2xl',
-      sub: 'text-[11px]',
-      dot: 'w-2 h-2',
-      gap: 'gap-2'
-    },
-    lg: {
-      title: 'text-3xl',
-      sub: 'text-xs',
-      dot: 'w-2.5 h-2.5',
-      gap: 'gap-2.5'
-    },
-    xl: {
-      title: 'text-4xl',
-      sub: 'text-sm',
-      dot: 'w-3 h-3',
-      gap: 'gap-3'
-    }
+    sm: { title: 'text-lg', sub: 'text-[9px]' },
+    md: { title: 'text-xl', sub: 'text-[10px]' },
+    lg: { title: 'text-2xl', sub: 'text-[11px]' },
+    xl: { title: 'text-3xl', sub: 'text-xs' },
   };
 
   const selectedSize = sizeClasses[size];
 
-  // Colors strictly conforming to guidelines
-  // co. = #A1D900
-  // nexo = #004B8D (or #FFFFFF when on dark background)
-  // senac = #1A1A1A (or #FFFFFF when on dark background)
-  const nexoColor = variant === 'dark' ? 'text-white' : 'text-[#004B8D]';
-  const senacColor = variant === 'dark' ? 'text-slate-200' : 'text-[#1A1A1A]';
-
   return (
-    <div className="flex flex-col select-none">
-      <div className={`flex items-baseline font-extrabold tracking-tight font-['Montserrat'] ${selectedSize.title}`}>
-        {/* "co." in neon lime green */}
-        <span className="text-[#A1D900]">co.</span>
-        {/* "nexo" in institutional dark blue */}
-        <span className={nexoColor}>nexo</span>
+    <div className={cn('flex flex-col select-none', className)}>
+      <div className={cn('flex items-baseline font-extrabold tracking-tight font-brand leading-none', selectedSize.title)}>
+        <span className="text-brand-lime">co.</span>
+        <span className="text-brand-navy">nexo</span>
       </div>
-      
-      {/* "Senac" brand lockup below */}
-      <div className="flex items-center gap-1.5 -mt-1">
-        <span className={`font-bold uppercase tracking-wider font-['Montserrat'] ${selectedSize.sub} ${senacColor}`}>
+
+      <div className="flex items-center gap-1.5 mt-0.5">
+        <span className={cn('font-bold uppercase tracking-wider font-brand text-foreground-secondary', selectedSize.sub)}>
           Senac
         </span>
-        <div className="w-1.5 h-1.5 rounded-full bg-[#A1D900]" />
+        <span className="w-1.5 h-1.5 rounded-full bg-brand-lime" />
         {withTagline && (
-          <span className={`font-medium ${selectedSize.sub} text-slate-400`}>
+          <span className={cn('font-medium text-foreground-muted', selectedSize.sub)}>
             Empreendedorismo
           </span>
         )}

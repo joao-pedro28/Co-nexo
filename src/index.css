@@ -2,195 +2,219 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --color-conex-blue: #004B8D;
-  --color-conex-indigo: #334195;
-  --color-conex-neon: #A1D900;
-  --color-conex-neon-bright: #B0E600;
-  --color-conex-dark: #1A1A1A;
-  --color-conex-surface: #F9F9F9;
-  
-  --font-heading: 'Montserrat', sans-serif;
-  --font-sans: 'Inter', Arial, sans-serif;
-}
-
-@layer base {
-  body {
-    background-color: #F9F9F9;
-    color: #1A1A1A;
-    font-family: 'Inter', Arial, sans-serif;
-    transition: background-color 0.2s ease, color 0.2s ease;
-  }
-
-  h1, h2, h3, h4, h5, h6 {
-    font-family: 'Montserrat', sans-serif;
-    letter-spacing: -0.02em;
-  }
-}
-
 /* ==========================================================================
-   TEMA ESCURO TOTAL E ROBUSTO (DARK MODE ENGINE)
-   Garante contraste máximo, legibilidade de 100% e elimina fundos cinzas lavados
+   DESIGN SYSTEM CORINGA + IDENTIDADE INSTITUCIONAL CO.NEXO SENAC
+   Regra 60-30-10:
+   - 60% Superfície de fundo fosca (#FAFAFA light / #09090B dark)
+   - 30% Superfícies elevadas e bordas 1px (#FFFFFF light / #121215 dark)
+   - 10% Acento institucional único (#004B8D light / #3B82F6 dark acessível)
    ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  --bg-canvas: #FAFAFA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F4F5;
+  --bg-muted: #E4E4E7;
+
+  --border-subtle: #E4E4E7;
+  --border-strong: #D4D4D8;
+
+  --text-primary: #09090B;
+  --text-secondary: #52525B;
+  --text-muted: #71717A;
+
+  --accent-primary: #004B8D;
+  --accent-primary-hover: #003A6E;
+  --accent-primary-foreground: #FFFFFF;
+  --accent-soft: #EFF6FF;
+  --accent-soft-text: #004B8D;
+  --accent-soft-border: #BFDBFE;
+
+  /* Identidade restrita ao logotipo oficial Co.Nexo */
+  --brand-lime: #7CB305;
+  --brand-navy: #004B8D;
+
+  /* Semântica discreta e acessível */
+  --status-success-bg: #ECFDF5;
+  --status-success-text: #047857;
+  --status-success-border: #A7F3D0;
+  --status-success-dot: #10B981;
+
+  --status-warning-bg: #FFFBEB;
+  --status-warning-text: #B45309;
+  --status-warning-border: #FDE68A;
+  --status-warning-dot: #F59E0B;
+
+  --status-danger-bg: #FEF2F2;
+  --status-danger-text: #B91C1C;
+  --status-danger-border: #FECACA;
+  --status-danger-dot: #EF4444;
+
+  --status-info-bg: #EFF6FF;
+  --status-info-text: #1D4ED8;
+  --status-info-border: #BFDBFE;
+  --status-info-dot: #3B82F6;
+
+  --radius-control: 6px;
+  --radius-card: 8px;
+}
 
 html.dark {
   color-scheme: dark;
+
+  --bg-canvas: #09090B;
+  --bg-surface: #121215;
+  --bg-subtle: #18181B;
+  --bg-muted: #27272A;
+
+  --border-subtle: #27272A;
+  --border-strong: #3F3F46;
+
+  --text-primary: #FAFAFA;
+  --text-secondary: #D4D4D8;
+  --text-muted: #A1A1AA;
+
+  --accent-primary: #2563EB;
+  --accent-primary-hover: #3B82F6;
+  --accent-primary-foreground: #FFFFFF;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --accent-soft-text: #93C5FD;
+  --accent-soft-border: rgba(59, 130, 246, 0.30);
+
+  --brand-lime: #A1D900;
+  --brand-navy: #FAFAFA;
+
+  --status-success-bg: rgba(16, 185, 129, 0.12);
+  --status-success-text: #6EE7B7;
+  --status-success-border: rgba(16, 185, 129, 0.28);
+  --status-success-dot: #34D399;
+
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-warning-text: #FCD34D;
+  --status-warning-border: rgba(245, 158, 11, 0.28);
+  --status-warning-dot: #FBBF24;
+
+  --status-danger-bg: rgba(239, 68, 68, 0.12);
+  --status-danger-text: #FCA5A5;
+  --status-danger-border: rgba(239, 68, 68, 0.28);
+  --status-danger-dot: #F87171;
+
+  --status-info-bg: rgba(59, 130, 246, 0.12);
+  --status-info-text: #93C5FD;
+  --status-info-border: rgba(59, 130, 246, 0.28);
+  --status-info-dot: #60A5FA;
 }
 
-html.dark body,
-body.dark {
-  background-color: #0D1117 !important;
-  color: #F0F6FC !important;
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-muted: var(--bg-muted);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+
+  --color-foreground: var(--text-primary);
+  --color-foreground-secondary: var(--text-secondary);
+  --color-foreground-muted: var(--text-muted);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+  --color-accent-foreground: var(--accent-primary-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-text: var(--accent-soft-text);
+  --color-accent-soft-border: var(--accent-soft-border);
+
+  --color-brand-lime: var(--brand-lime);
+  --color-brand-navy: var(--brand-navy);
+
+  --color-success-bg: var(--status-success-bg);
+  --color-success-text: var(--status-success-text);
+  --color-success-border: var(--status-success-border);
+  --color-success-dot: var(--status-success-dot);
+
+  --color-warning-bg: var(--status-warning-bg);
+  --color-warning-text: var(--status-warning-text);
+  --color-warning-border: var(--status-warning-border);
+  --color-warning-dot: var(--status-warning-dot);
+
+  --color-danger-bg: var(--status-danger-bg);
+  --color-danger-text: var(--status-danger-text);
+  --color-danger-border: var(--status-danger-border);
+  --color-danger-dot: var(--status-danger-dot);
+
+  --color-info-bg: var(--status-info-bg);
+  --color-info-text: var(--status-info-text);
+  --color-info-border: var(--status-info-border);
+  --color-info-dot: var(--status-info-dot);
+
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-brand: 'Montserrat', 'Inter', sans-serif;
+
+  --radius-control: var(--radius-control);
+  --radius-card: var(--radius-card);
 }
 
-/* 1. Superfícies Principais e Cards em Modo Escuro */
-html.dark .bg-white,
-html.dark [class*="bg-white"] {
-  background-color: #161B22 !important;
-  border-color: #30363D !important;
-  color: #F0F6FC !important;
+@layer base {
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  input,
+  select,
+  textarea {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    border-color: var(--border-subtle);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted);
+  }
 }
 
-/* 2. Sub-cards, Listas, Linhas e Blocos Internos (Elimina o cinza lavado) */
-html.dark [class*="bg-slate-50"],
-html.dark [class*="bg-slate-100"] {
-  background-color: #1E252E !important;
-  border-color: #30363D !important;
-  color: #F0F6FC !important;
+/* Scrollbar discreta no padrão Linear/Vercel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-html.dark [class*="bg-slate-200"] {
-  background-color: #26303B !important;
-  border-color: #30363D !important;
-  color: #F0F6FC !important;
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-html.dark [class*="hover:bg-slate-50"]:hover,
-html.dark [class*="hover:bg-slate-100"]:hover {
-  background-color: #252D37 !important;
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 3px;
 }
 
-/* 3. Textos em Modo Escuro com Alto Contraste */
-html.dark .text-slate-900,
-html.dark .text-slate-800,
-html.dark .text-\[\#1A1A1A\],
-html.dark [class*="text-slate-900"],
-html.dark [class*="text-slate-800"] {
-  color: #FFFFFF !important;
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }
 
-html.dark .text-slate-700,
-html.dark .text-slate-600,
-html.dark [class*="text-slate-700"],
-html.dark [class*="text-slate-600"] {
-  color: #E2E8F0 !important; /* Branco suave de altíssimo contraste */
-}
-
-html.dark .text-slate-500,
-html.dark [class*="text-slate-500"] {
-  color: #CBD5E1 !important; /* Cinza claro bem legível */
-}
-
-html.dark .text-slate-400,
-html.dark [class*="text-slate-400"] {
-  color: #94A3B8 !important;
-}
-
-/* 4. Bordas e Divisores */
-html.dark [class*="border-slate-100"],
-html.dark [class*="border-slate-200"],
-html.dark [class*="border-slate-300"] {
-  border-color: #30363D !important;
-}
-
-/* 5. Inputs, Textareas, Selects e Modais */
-html.dark input,
-html.dark textarea,
-html.dark select {
-  background-color: #0D1117 !important;
-  border-color: #30363D !important;
-  color: #FFFFFF !important;
-}
-
-html.dark input::placeholder,
-html.dark textarea::placeholder {
-  color: #6E7681 !important;
-}
-
-/* 6. Badges e Tags Coloridas em Modo Escuro (Alto Contraste) */
-html.dark .bg-emerald-50,
-html.dark .bg-emerald-100,
-html.dark [class*="bg-emerald-50"],
-html.dark [class*="bg-emerald-100"] {
-  background-color: rgba(16, 185, 129, 0.18) !important;
-  color: #6EE7B7 !important;
-  border-color: rgba(16, 185, 129, 0.35) !important;
-}
-
-html.dark .bg-blue-50,
-html.dark .bg-blue-100,
-html.dark [class*="bg-blue-50"],
-html.dark [class*="bg-blue-100"] {
-  background-color: rgba(59, 130, 246, 0.18) !important;
-  color: #93C5FD !important;
-  border-color: rgba(59, 130, 246, 0.35) !important;
-}
-
-html.dark .bg-amber-50,
-html.dark .bg-amber-100,
-html.dark [class*="bg-amber-50"],
-html.dark [class*="bg-amber-100"] {
-  background-color: rgba(245, 158, 11, 0.18) !important;
-  color: #FDE68A !important;
-  border-color: rgba(245, 158, 11, 0.35) !important;
-}
-
-html.dark .bg-purple-50,
-html.dark .bg-purple-100,
-html.dark [class*="bg-purple-50"],
-html.dark [class*="bg-purple-100"] {
-  background-color: rgba(168, 85, 247, 0.18) !important;
-  color: #D8B4FE !important;
-  border-color: rgba(168, 85, 247, 0.35) !important;
-}
-
-html.dark .bg-rose-50,
-html.dark .bg-rose-100,
-html.dark [class*="bg-rose-50"],
-html.dark [class*="bg-rose-100"] {
-  background-color: rgba(244, 63, 94, 0.18) !important;
-  color: #FDA4AF !important;
-  border-color: rgba(244, 63, 94, 0.35) !important;
-}
-
-/* 7. Botões Secundários em Modo Escuro */
-html.dark button.bg-white,
-html.dark .bg-white button {
-  border-color: #30363D !important;
-}
-
-/* Utilitários Oficiais Co.Nexo */
-.btn-conex-primary {
-  background-color: #004B8D;
-  color: #FFFFFF;
-  border-radius: 9999px;
-  font-weight: 700;
-  font-family: 'Montserrat', sans-serif;
-  transition: all 0.2s ease-in-out;
-}
-.btn-conex-primary:hover {
-  background-color: #334195;
-}
-
-.btn-conex-neon {
-  background-color: #A1D900;
-  color: #1A1A1A;
-  border-radius: 9999px;
-  font-weight: 800;
-  font-family: 'Montserrat', sans-serif;
-  transition: all 0.2s ease-in-out;
-}
-.btn-conex-neon:hover {
-  background-color: #B0E600;
-  transform: translateY(-1px);
+/* Regras de impressão A4 / ABNT */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #09090b !important;
+  }
 }

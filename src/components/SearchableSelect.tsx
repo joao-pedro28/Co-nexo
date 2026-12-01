@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Search, ChevronDown, Check, Plus, X } from 'lucide-react';
+import { cn } from '../lib/utils';
 
 interface SearchableSelectProps {
   value: string;
@@ -22,42 +24,23 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Normalização para busca sem acentos e case-insensitive
   const normalize = (str: string) =>
     str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-  const filteredOptions = options.filter(opt =>
+  const filteredOptions = options.filter((opt) =>
     normalize(opt).includes(normalize(searchTerm))
   );
 
-  const exactMatch = options.some(opt => normalize(opt) === normalize(searchTerm.trim()));
+  const exactMatch = options.some(
+    (opt) => normalize(opt) === normalize(searchTerm.trim())
+  );
 
-  // Fechar dropdown ao clicar fora
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-        setSearchTerm('');
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isOpen]);
-
-  // Foco no input de busca ao abrir
-  useEffect(() => {
-    if (isOpen && searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
-  }, [isOpen]);
+    setActiveIndex(0);
+  }, [searchTerm, isOpen]);
 
   const handleSelect = (val: string) => {
     onChange(val);
@@ -71,98 +54,136 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     setSearchTerm('');
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => Math.min(prev + 1, Math.max(filteredOptions.length - 1, 0)));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredOptions[activeIndex]) {
+        handleSelect(filteredOptions[activeIndex]);
+      } else if (allowCustom && searchTerm.trim()) {
+        handleSelect(searchTerm.trim());
+      }
+    }
+  };
+
   return (
-    <div ref={containerRef} className={`relative w-full ${className}`}>
-      {/* Botão de disparo / visualização do valor selecionado */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full p-2 bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-left flex items-center justify-between text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600 focus:outline-none focus:ring-1 focus:ring-[#004B8D] dark:focus:ring-[#A1D900] transition-colors cursor-pointer"
-      >
-        <span className={`truncate ${!value ? 'text-slate-400 dark:text-slate-500' : 'font-medium'}`}>
-          {value || placeholder}
-        </span>
-
-        <div className="flex items-center gap-1 shrink-0 ml-1">
-          {value && (
-            <span
-              onClick={handleClear}
-              className="p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              title="Limpar seleção"
-            >
-              <X className="w-3 h-3" />
-            </span>
+    <PopoverPrimitive.Root open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
+          className={cn(
+            'w-full h-9 px-3 bg-surface border border-border-subtle rounded-control text-xs text-left',
+            'flex items-center justify-between gap-2 text-foreground',
+            'hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors cursor-pointer',
+            className
           )}
-          <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-        </div>
-      </button>
+        >
+          <span className={cn('truncate', !value ? 'text-foreground-muted' : 'font-medium')}>
+            {value || placeholder}
+          </span>
 
-      {/* Dropdown com Campo de Busca e Opções */}
-      {isOpen && (
-        <div className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full mt-1 z-50 min-w-full sm:min-w-[280px] bg-white dark:bg-[#161B22] border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150`}>
-          {/* Campo de Busca interno */}
-          <div className="p-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-[#0D1117]/50 flex items-center gap-1.5">
-            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <div className="flex items-center gap-1 shrink-0">
+            {value && (
+              <span
+                role="button"
+                tabIndex={-1}
+                onClick={handleClear}
+                className="p-0.5 hover:bg-subtle rounded text-foreground-muted hover:text-foreground"
+                title="Limpar seleção"
+              >
+                <X className="w-3 h-3" strokeWidth={1.75} />
+              </span>
+            )}
+            <ChevronDown
+              className={cn('w-3.5 h-3.5 text-foreground-muted transition-transform', isOpen && 'rotate-180')}
+              strokeWidth={1.75}
+            />
+          </div>
+        </button>
+      </PopoverPrimitive.Trigger>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align={align === 'right' ? 'end' : 'start'}
+          sideOffset={4}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            searchInputRef.current?.focus();
+          }}
+          className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[260px] bg-surface border border-border-subtle rounded-card shadow-sm overflow-hidden"
+        >
+          <div className="p-2 border-b border-border-subtle bg-subtle/50 flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-foreground-muted shrink-0" strokeWidth={1.75} />
             <input
               ref={searchInputRef}
               type="text"
               value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder="Pesquisar categoria..."
-              className="w-full bg-transparent text-xs text-slate-800 dark:text-slate-100 focus:outline-none placeholder:text-slate-400"
+              onChange={(e) => setSearchTerm(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Pesquisar..."
+              className="w-full bg-transparent text-xs text-foreground focus:outline-none placeholder:text-foreground-muted border-none p-0"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs cursor-pointer"
+                className="text-foreground-muted hover:text-foreground cursor-pointer"
+                aria-label="Limpar busca"
               >
-                &times;
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
             )}
           </div>
 
-          {/* Lista de Opções */}
-          <div className="max-h-56 overflow-y-auto p-1 divide-y divide-slate-100/50 dark:divide-slate-800/50">
-            {/* Opção de adicionar categoria personalizada se o termo não coincidir exatamente */}
+          <div className="max-h-56 overflow-y-auto p-1 space-y-0.5">
             {allowCustom && searchTerm.trim() && !exactMatch && (
               <button
                 type="button"
                 onClick={() => handleSelect(searchTerm.trim())}
-                className="w-full px-2.5 py-2 text-xs text-left rounded-lg text-[#004B8D] dark:text-[#A1D900] bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 font-semibold flex items-center gap-1.5 cursor-pointer mb-1"
+                className="w-full px-2.5 py-1.5 text-xs text-left rounded-control text-accent-soft-text bg-accent-soft hover:opacity-90 font-medium flex items-center gap-1.5 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Usar: "{searchTerm.trim()}"</span>
+                <Plus className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="truncate">Usar: &ldquo;{searchTerm.trim()}&rdquo;</span>
               </button>
             )}
 
             {filteredOptions.length > 0 ? (
-              filteredOptions.map(opt => {
+              filteredOptions.map((opt, idx) => {
                 const isSelected = value === opt;
+                const isActive = idx === activeIndex;
                 return (
                   <button
                     key={opt}
                     type="button"
                     onClick={() => handleSelect(opt)}
-                    className={`w-full px-2.5 py-1.5 text-xs text-left rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    className={cn(
+                      'w-full px-2.5 py-1.5 text-xs text-left rounded-control flex items-center justify-between gap-2 transition-colors cursor-pointer',
                       isSelected
-                        ? 'bg-[#004B8D] text-white font-semibold'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1E252E]'
-                    }`}
+                        ? 'bg-accent text-accent-foreground font-medium'
+                        : isActive
+                        ? 'bg-subtle text-foreground'
+                        : 'text-foreground-secondary hover:bg-subtle hover:text-foreground'
+                    )}
                   >
                     <span className="truncate">{opt}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#A1D900] shrink-0 ml-1" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />}
                   </button>
                 );
               })
             ) : !allowCustom || !searchTerm.trim() ? (
-              <div className="p-3 text-center text-xs text-slate-400">
-                Nenhuma categoria encontrada
+              <div className="p-3 text-center text-xs text-foreground-muted">
+                Nenhuma opção encontrada
               </div>
             ) : null}
           </div>
-        </div>
-      )}
-    </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 };

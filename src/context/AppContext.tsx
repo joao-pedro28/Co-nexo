@@ -1,14 +1,23 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { 
   Aluno, Consultor, Agendamento, EntradaDiarioDeBordo, 
-  DuvidaMentorado, MaterialApoio, Role, StatusMEI, TipoSessao,
+  DuvidaMentorado, MaterialApoio, Role, StatusMEI, TipoSessao, Trilha,
   UsuarioSistema, BloqueioAgenda, RegistroAuditoria, StatusSincronizacaoSIG 
 } from '../types';
+
+export const normalizeConsultorId = (id?: string): string => {
+  if (!id) return 'c1';
+  if (id === 'c_aline' || id === 'aline') return 'c1';
+  if (id === 'c_laiza' || id === 'c_laize' || id === 'laiza' || id === 'laize') return 'c2';
+  if (id === 'c_regis' || id === 'regis') return 'c3';
+  return id;
+};
 import { 
   INITIAL_ALUNOS, INITIAL_CONSULTORES, INITIAL_AGENDAMENTOS, 
   INITIAL_DIARIOS, INITIAL_DUVIDAS, INITIAL_MATERIAIS,
   INITIAL_USUARIOS, INITIAL_BLOQUEIOS, INITIAL_AUDITORIA 
 } from '../data/initialData';
+import { formatarTipoBloqueio } from '../lib/utils';
 
 interface AppContextType {
   role: Role;
@@ -35,10 +44,13 @@ interface AppContextType {
   toggleTheme: () => void;
   isSidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  isMobileMenuOpen: boolean;
+  setIsMobileMenuOpen: (open: boolean) => void;
+  toggleMobileMenu: () => void;
   activeTab: string;
   setActiveTab: (tab: string) => void;
-  consultoraAtiva: 'c_aline' | 'c_laiza';
-  setConsultoraAtiva: (id: 'c_aline' | 'c_laiza') => void;
+  consultoraAtiva: string;
+  setConsultoraAtiva: (id: string) => void;
 
   // Autenticação & Gestão de Usuários
   login: (email: string, senha: string, lembrar?: boolean) => { success: boolean; message?: string };
@@ -46,18 +58,24 @@ interface AppContextType {
   simularRole: (targetRole: Role) => void;
   adicionarUsuario: (novo: Omit<UsuarioSistema, 'id'>) => void;
   alternarStatusUsuario: (usuarioId: string) => void;
+  removerUsuarioPreservandoDados: (usuarioId: string) => void;
+  restaurarUsuarioRemovido: (usuarioId: string) => void;
   adicionarLogAuditoria: (acao: string, detalhes: string) => void;
 
   // Operações de Negócio & Agendamento
   cadastrarAluno: (novo: Omit<Aluno, 'id' | 'totalFaltas' | 'totalReagendamentos' | 'totalCancelamentos' | 'dataCadastro' | 'encontrosRealizados'>) => Aluno;
+  atualizarTrilhaAluno: (alunoId: string, trilha: Trilha) => void;
   agendarSessao: (dados: { alunoId: string; consultorId: string; tipo: TipoSessao; data: string; horarioInicio: string; horarioFim: string; sala: string; observacoes?: string }) => { success: boolean; message: string };
   marcarPresenca: (agendamentoId: string, acao: 'realizado' | 'falta_injustificada' | 'cancelado_menos_24h' | 'confirmado') => void;
   reagendarSessao: (agendamentoId: string, novaData: string, novoInicio: string, novoFim: string) => { success: boolean; message: string };
   reagendarEmCascata: (alunoId: string, agendamentoBaseId: string, novaDataBase: string) => { success: boolean; message: string; alterados: number };
   cancelarSessao: (agendamentoId: string, motivo?: string, forcarMenos24h?: boolean) => { success: boolean; menos24h: boolean; desligado?: boolean; message: string };
   enviarLembreteWhatsApp: (agendamentoId: string) => { link: string; texto: string };
+  dispararMensagemWhatsApp: (dados: { alunoId: string; agendamentoId?: string; texto: string; tipo: 'lembrete' | 'resgate' | 'reagendamento' | 'falta' }) => Promise<{ success: boolean; message: string }>;
   
   // Gestão de Bloqueios e SIG
+  gradeAbertaAte: string;
+  setGradeAbertaAte: (valor: string) => void;
   adicionarBloqueioAgenda: (bloqueio: Omit<BloqueioAgenda, 'id'>) => void;
   removerBloqueioAgenda: (bloqueioId: string) => void;
   atualizarStatusSIG: (alunoId: string, statusSIG: StatusSincronizacaoSIG, codigoTurma?: string) => void;
@@ -110,7 +128,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [selectedAlunoId, setSelectedAlunoId] = useState<string>('a1');
   const [alertaGlobal, setAlertaGlobal] = useState<string | null>(null);
-  const [consultoraAtiva, setConsultoraAtiva] = useState<'c_aline' | 'c_laiza'>('c_aline');
+  const [consultoraAtiva, setConsultoraAtiva] = useState<string>('c1');
+  const [gradeAbertaAte, setGradeAbertaAte] = useState<string>(() => {
+    return localStorage.getItem(`${STORAGE_KEY}_gradeAbertaAte`) || '31 de Janeiro de 2027';
+  });
+
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_KEY}_gradeAbertaAte`, gradeAbertaAte);
+  }, [gradeAbertaAte]);
 
   // Tema Claro / Escuro
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -146,6 +171,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  // Menu Mobile Drawer
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const toggleMobileMenu = () => setIsMobileMenuOpen(prev => !prev);
+
   // Aba ativa compartilhada
   const [activeTab, setActiveTab] = useState<string>('agenda');
 
@@ -168,7 +197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (role === 'superadmin') setActiveTab('operadores');
     else if (role === 'regis') setActiveTab('kpis');
     else if (role === 'max') setActiveTab('agenda');
-    else if (role === 'aline') setActiveTab('prontuario');
+    else if (role === 'aline' || role === 'laize') setActiveTab('prontuario');
     else if (role === 'arthur') setActiveTab('proximo');
   }, [role]);
 
@@ -234,12 +263,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [auditoria]);
 
   // SISTEMA DE AUDITORIA
-  const adicionarLogAuditoria = (acao: string, detalhes: string) => {
+  const adicionarLogAuditoria = (acao: string, detalhes: string, overrideUser?: { nome?: string; role?: Role }) => {
     const novoLog: RegistroAuditoria = {
       id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
       dataHora: new Date().toLocaleString('pt-BR'),
-      usuarioNome: currentUser?.nome || 'Sistema Co.Nexo',
-      role: role || 'max',
+      usuarioNome: overrideUser?.nome || currentUser?.nome || 'Sistema Co.Nexo',
+      role: overrideUser?.role || role || 'max',
       acao,
       detalhes,
       ip: '10.22.45.18 (Rede Interna Senac SAJ)'
@@ -273,7 +302,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(`${STORAGE_KEY}_currentUser`, JSON.stringify(updatedUser));
     }
 
-    adicionarLogAuditoria('Login Realizado', `Usuário ${user.nome} autenticado com sucesso no perfil ${user.role.toUpperCase()}`);
+    adicionarLogAuditoria(
+      'Login Realizado',
+      `Usuário ${user.nome} autenticado com sucesso no perfil ${user.role?.toUpperCase()}`,
+      { nome: updatedUser.nome, role: updatedUser.role }
+    );
     setAlertaGlobal(`Bem-vindo(a) ao Co.Nexo Senac SAJ, ${user.nome}!`);
     return { success: true };
   };
@@ -296,6 +329,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (match) {
       setCurrentUser(match);
       setRoleState(targetRole);
+      localStorage.setItem(`${STORAGE_KEY}_currentUser`, JSON.stringify(match));
       adicionarLogAuditoria('Simulação de Visão', `Super Admin simulando acesso com a visão de ${match.nome} (${targetRole})`);
       setAlertaGlobal(`Visualizando interface como: ${match.nome} (${match.cargo})`);
     } else {
@@ -325,6 +359,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const removerUsuarioPreservandoDados = (usuarioId: string) => {
+    setUsuarios(prev => prev.map(u => {
+      if (u.id === usuarioId) {
+        adicionarLogAuditoria(
+          'Operador Removido (Dados Preservados)',
+          `Usuário ${u.nome} (${u.email}) foi removido da equipe ativa pelo SuperAdmin. Todos os dados históricos de mentorias, diagnósticos e relatórios permanecem intactos.`
+        );
+        return {
+          ...u,
+          ativo: false,
+          removido: true,
+          dataRemocao: new Date().toLocaleDateString('pt-BR')
+        };
+      }
+      return u;
+    }));
+    setAlertaGlobal('Operador removido da equipe ativa. Seus dados históricos permanecem íntegros.');
+  };
+
+  const restaurarUsuarioRemovido = (usuarioId: string) => {
+    setUsuarios(prev => prev.map(u => {
+      if (u.id === usuarioId) {
+        adicionarLogAuditoria('Operador Restaurado', `Usuário ${u.nome} foi restaurado à equipe ativa.`);
+        return { ...u, ativo: true, removido: false };
+      }
+      return u;
+    }));
+    setAlertaGlobal('Operador restaurado à equipe ativa com sucesso!');
+  };
+
+  const atualizarTrilhaAluno = (alunoId: string, trilha: Trilha) => {
+    setAlunos(prev => prev.map(a => {
+      if (a.id === alunoId) {
+        return { ...a, trilha };
+      }
+      return a;
+    }));
+    adicionarLogAuditoria('Trilha Atualizada', `Empreendedor ID ${alunoId} alocado na ${trilha}`);
+    setAlertaGlobal(`Trilha atualizada para: ${trilha}`);
+  };
+
   // CADASTRO DE ALUNO
   const cadastrarAluno = (novo: Omit<Aluno, 'id' | 'totalFaltas' | 'totalReagendamentos' | 'totalCancelamentos' | 'dataCadastro' | 'encontrosRealizados'>): Aluno => {
     const id = `a_${Date.now()}`;
@@ -345,6 +420,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return novoAluno;
   };
 
+  // VALIDAÇÃO CENTRALIZADA DE DISPONIBILIDADE DE SLOT (DATA, HORÁRIO, BLOQUEIOS E CONFLITOS)
+  const validarSlotDisponivel = (
+    consultorId: string,
+    data: string,
+    horarioInicio: string,
+    horarioFim: string,
+    ignoreAgendamentoId?: string
+  ): { valid: boolean; message?: string } => {
+    const hojeISO = new Date().toISOString().split('T')[0];
+    if (!data || data < hojeISO) {
+      return {
+        valid: false,
+        message: 'Data inválida: não é permitido agendar ou reagendar para uma data passada.'
+      };
+    }
+
+    if (!horarioInicio || !horarioFim || horarioFim <= horarioInicio) {
+      return {
+        valid: false,
+        message: 'Horário inválido: o horário de término deve ser posterior ao horário de início.'
+      };
+    }
+
+    const normalizedConsId = normalizeConsultorId(consultorId);
+
+    const bloqueado = bloqueios.find(b =>
+      b.ativo !== false &&
+      (!b.consultorId || b.consultorId === 'todos' || normalizeConsultorId(b.consultorId) === normalizedConsId) &&
+      data >= b.dataInicio &&
+      data <= b.dataFim
+    );
+
+    if (bloqueado) {
+      return {
+        valid: false,
+        message: `Agenda bloqueada: ${formatarTipoBloqueio(bloqueado.tipo)} (${bloqueado.motivo}) de ${bloqueado.dataInicio} a ${bloqueado.dataFim}. Não é possível agendar.`
+      };
+    }
+
+    const conflito = agendamentos.find(ag =>
+      ag.id !== ignoreAgendamentoId &&
+      normalizeConsultorId(ag.consultorId) === normalizedConsId &&
+      ag.data === data &&
+      ag.status !== 'reagendado' &&
+      ag.status !== 'cancelado_menos_24h' &&
+      ag.status !== 'cancelado' &&
+      horarioInicio < ag.horarioFim &&
+      horarioFim > ag.horarioInicio
+    );
+
+    if (conflito) {
+      return {
+        valid: false,
+        message: `Conflito de agenda: A consultora já possui compromisso das ${conflito.horarioInicio} às ${conflito.horarioFim} nesta data.`
+      };
+    }
+
+    return { valid: true };
+  };
+
   // AGENDAMENTO INTELIGENTE COM REGRAS DE NEGÓCIO E BLOQUEIOS
   const agendarSessao = (dados: {
     alunoId: string;
@@ -363,46 +498,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (aluno.totalFaltas >= 2 || aluno.totalReagendamentos >= 3 || aluno.statusPrograma === 'Desligado') {
       return { 
         success: false, 
-        message: `🚫 BLOQUEIO DO SISTEMA: ${aluno.nome} está DESLIGADO(A) do programa (${aluno.totalFaltas}/2 faltas, ${aluno.totalReagendamentos}/3 reagendamentos).` 
+        message: `Bloqueio do sistema: ${aluno.nome} está desligado(a) do programa (${aluno.totalFaltas}/2 faltas, ${aluno.totalReagendamentos}/3 reagendamentos).` 
       };
     }
 
-    // REGRA: Checagem de Férias / Recesso / Bloqueio de Agenda
-    const bloqueado = bloqueios.find(b => 
-      (b.consultorId === 'todos' || b.consultorId === dados.consultorId) &&
-      dados.data >= b.dataInicio &&
-      dados.data <= b.dataFim
-    );
-
-    if (bloqueado) {
+    const validacao = validarSlotDisponivel(dados.consultorId, dados.data, dados.horarioInicio, dados.horarioFim);
+    if (!validacao.valid) {
       return {
         success: false,
-        message: `🚫 AGENDA BLOQUEADA: ${bloqueado.tipo.toUpperCase()} (${bloqueado.motivo}) de ${bloqueado.dataInicio} a ${bloqueado.dataFim}. Não é possível agendar.`
+        message: validacao.message || 'Horário indisponível para agendamento.'
       };
     }
 
-    // REGRA: Conflito direto de horário com a consultora
-    const conflito = agendamentos.find(ag => 
-      ag.consultorId === dados.consultorId &&
-      ag.data === dados.data &&
-      ag.status !== 'reagendado' &&
-      ag.status !== 'cancelado_menos_24h' &&
-      ag.status !== 'cancelado' &&
-      ((dados.horarioInicio >= ag.horarioInicio && dados.horarioInicio < ag.horarioFim) ||
-       (dados.horarioFim > ag.horarioInicio && dados.horarioFim <= ag.horarioFim))
-    );
-
-    if (conflito) {
-      return { 
-        success: false, 
-        message: `Conflito de agenda: A consultora já possui compromisso das ${conflito.horarioInicio} às ${conflito.horarioFim} nesta data.` 
-      };
-    }
+    const normalizedConsId = normalizeConsultorId(dados.consultorId);
 
     const novoAg: Agendamento = {
       id: `ag_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       alunoId: dados.alunoId,
-      consultorId: dados.consultorId,
+      consultorId: normalizedConsId,
       tipo: dados.tipo,
       data: dados.data,
       horarioInicio: dados.horarioInicio,
@@ -443,6 +556,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const ag = agendamentos.find(a => a.id === agendamentoId);
     if (!ag) return;
 
+    // REGRA: Sessões já finalizadas/encerradas são imutáveis (evita dupla falta ou dupla presença)
+    if (
+      ag.status === 'realizado' ||
+      ag.status === 'falta_injustificada' ||
+      ag.status === 'cancelado_menos_24h' ||
+      ag.status === 'cancelado' ||
+      ag.status === 'reagendado'
+    ) {
+      return;
+    }
+
     setAgendamentos(prev => prev.map(item => {
       if (item.id === agendamentoId) {
         return { ...item, status: acao };
@@ -451,7 +575,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     if (acao === 'confirmado') {
-      setAlertaGlobal(`✅ Presença confirmada para o agendamento de ${ag.data} às ${ag.horarioInicio}!`);
+      setAlertaGlobal(`Presença confirmada para o agendamento de ${ag.data} às ${ag.horarioInicio}.`);
       return;
     }
 
@@ -462,10 +586,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const desligar = novasFaltas >= 2;
           
           if (desligar) {
-            setAlertaGlobal(`🚨 ALERTA: ${aluno.nome} atingiu 2 faltas e foi DESLIGADO AUTOMATICAMENTE do programa.`);
+            setAlertaGlobal(`Alerta: ${aluno.nome} atingiu 2 faltas e foi desligado automaticamente do programa.`);
             adicionarLogAuditoria('Desligamento Automático', `Aluno(a) ${aluno.nome} desligado(a) por atingir 2 faltas`);
           } else {
-            setAlertaGlobal(`⚠️ Falta registrada para ${aluno.nome}. Alerta: 1 de 2 faltas atingidas.`);
+            setAlertaGlobal(`Falta registrada para ${aluno.nome}. Alerta: 1 de 2 faltas atingidas.`);
             adicionarLogAuditoria('Falta Registrada', `Falta computada para ${aluno.nome} (${novasFaltas}/2)`);
           }
 
@@ -527,6 +651,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const aluno = alunos.find(a => a.id === ag.alunoId);
     if (!aluno) return { success: false, message: 'Aluno não encontrado.' };
 
+    // Valida disponibilidade do novo slot ANTES de incrementar reagendamentos ou alterar a sessão
+    const validacao = validarSlotDisponivel(ag.consultorId, novaData, novoInicio, novoFim, agendamentoId);
+    if (!validacao.valid) {
+      return {
+        success: false,
+        message: validacao.message || 'Novo horário indisponível para reagendamento.'
+      };
+    }
+
     const novosReagendamentos = aluno.totalReagendamentos + 1;
     const atingiuLimite = novosReagendamentos >= 3;
 
@@ -548,7 +681,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adicionarLogAuditoria('Desligamento por Reagendamentos', `${aluno.nome} excedeu 3 reagendamentos e foi desligado`);
       return {
         success: false,
-        message: `🚫 LIMITE EXCEDIDO: ${aluno.nome} atingiu o limite rígido de 3 reagendamentos e foi DESLIGADO do programa.`
+        message: `Limite excedido: ${aluno.nome} atingiu o limite de 3 reagendamentos e foi desligado do programa.`
       };
     }
 
@@ -599,18 +732,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, message: 'A nova data é igual à data original.', alterados: 0 };
     }
 
-    // Busca todos os agendamentos futuros do aluno a partir da data base
-    let alteradosCount = 0;
+    // Calcula todos os agendamentos afetados FORA do setter de estado
+    const afetados = agendamentos.filter(
+      ag => ag.alunoId === alunoId && (ag.status === 'agendado' || ag.status === 'confirmado') && ag.data >= agBase.data
+    );
+
+    if (afetados.length === 0) {
+      return { success: false, message: 'Nenhum agendamento futuro elegível encontrado para cascata.', alterados: 0 };
+    }
+
+    const novasDatasPorId = new Map<string, string>();
+    for (const ag of afetados) {
+      const dOriginal = new Date(ag.data + 'T12:00:00');
+      dOriginal.setDate(dOriginal.getDate() + diferencaDias);
+      const novaDataStr = dOriginal.toISOString().split('T')[0];
+
+      const validacao = validarSlotDisponivel(ag.consultorId, novaDataStr, ag.horarioInicio, ag.horarioFim, ag.id);
+      if (!validacao.valid) {
+        return {
+          success: false,
+          message: `Não foi possível aplicar cascata (${ag.data} → ${novaDataStr}): ${validacao.message}`,
+          alterados: 0
+        };
+      }
+
+      novasDatasPorId.set(ag.id, novaDataStr);
+    }
+
+    const alteradosCount = novasDatasPorId.size;
+    const hojeBR = new Date().toLocaleDateString('pt-BR');
+
     setAgendamentos(prev => prev.map(ag => {
-      if (ag.alunoId === alunoId && ag.status === 'agendado' && ag.data >= agBase.data) {
-        const dOriginal = new Date(ag.data + 'T12:00:00');
-        dOriginal.setDate(dOriginal.getDate() + diferencaDias);
-        const novaDataStr = dOriginal.toISOString().split('T')[0];
-        alteradosCount++;
+      const novaDataStr = novasDatasPorId.get(ag.id);
+      if (novaDataStr) {
         return {
           ...ag,
           data: novaDataStr,
-          observacoes: `${ag.observacoes || ''} [Reagendado em cascata em ${new Date().toLocaleDateString('pt-BR')}]`
+          observacoes: `${ag.observacoes || ''} [Reagendado em cascata em ${hojeBR}]`
         };
       }
       return ag;
@@ -623,7 +781,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } : a));
 
     adicionarLogAuditoria('Reagendamento em Cascata', `Deslocamento de ${diferencaDias} dias para ${alteradosCount} encontros de ${aluno.nome}`);
-    setAlertaGlobal(`🔄 Reagendamento em cascata concluído: ${alteradosCount} encontros futuros foram deslocados em ${diferencaDias} dias.`);
 
     return {
       success: true,
@@ -645,7 +802,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { 
         success: false, 
         menos24h: false, 
-        message: `🚫 LIMITE EXCEDIDO: ${aluno.nome} já atingiu o limite de 2 cancelamentos permitidos no programa.` 
+        message: `Limite excedido: ${aluno.nome} já atingiu o limite de 2 cancelamentos permitidos no programa.` 
       };
     }
 
@@ -762,6 +919,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { link, texto };
   };
 
+  // DISPARO AUTOMÁTICO DE WHATSAPP VIA API (SEM ABRIR JANELA / PÁGINA)
+  const dispararMensagemWhatsApp = async (dados: {
+    alunoId: string;
+    agendamentoId?: string;
+    texto: string;
+    tipo: 'lembrete' | 'resgate' | 'reagendamento' | 'falta';
+  }): Promise<{ success: boolean; message: string }> => {
+    const aluno = alunos.find(a => a.id === dados.alunoId);
+    if (!aluno) return { success: false, message: 'Empreendedor não encontrado.' };
+
+    // Simula tempo de resposta de gateway API gratuito do WhatsApp (ex: Evolution API / Z-API / Baileys)
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    if (dados.agendamentoId) {
+      setAgendamentos(prev => prev.map(item => {
+        if (item.id === dados.agendamentoId) {
+          return {
+            ...item,
+            lembreteEnviado24h: true,
+            dataEnvioLembrete: new Date().toLocaleString('pt-BR')
+          };
+        }
+        return item;
+      }));
+    }
+
+    adicionarLogAuditoria(
+      'Disparo WhatsApp API (Automático)',
+      `Disparo automático [${dados.tipo.toUpperCase()}] realizado com sucesso para ${aluno.nome} (${aluno.whatsapp}) via API gratuita integrada sem redirecionamento.`
+    );
+
+    setAlertaGlobal(`Mensagem de WhatsApp enviada automaticamente para ${aluno.nome} via API.`);
+    return {
+      success: true,
+      message: `Mensagem enviada com sucesso para ${aluno.nome} via API do WhatsApp!`
+    };
+  };
+
   // DIÁRIO DE BORDO
   const salvarDiarioDeBordo = (entrada: Omit<EntradaDiarioDeBordo, 'id' | 'criadoEm'>) => {
     const novoDiario: EntradaDiarioDeBordo = {
@@ -784,7 +979,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     adicionarLogAuditoria('Registro no Diário de Bordo', `Encontro ${entrada.numeroEncontro} registrado para aluno ID ${entrada.alunoId}`);
-    setAlertaGlobal('📘 Prontuário registrado com sucesso no Diário de Bordo!');
+    setAlertaGlobal('Prontuário registrado com sucesso no Diário de Bordo.');
   };
 
   // ANEXAR PDF DO DIAGNÓSTICO (SUBSTITUI QUESTIONÁRIO LONGO)
@@ -799,7 +994,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return a;
     }));
     adicionarLogAuditoria('Upload de Diagnóstico PDF', `Arquivo "${arquivo.nome}" anexado ao prontuário do aluno ID ${alunoId}`);
-    setAlertaGlobal(`📎 Diagnóstico em PDF anexado com sucesso para o aluno!`);
+    setAlertaGlobal('Diagnóstico em PDF anexado com sucesso para o aluno.');
   };
 
   // GESTÃO DE BLOQUEIOS DE AGENDA
@@ -810,13 +1005,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setBloqueios(prev => [novo, ...prev]);
     adicionarLogAuditoria('Bloqueio de Agenda Criado', `${bloqueio.tipo.toUpperCase()}: ${bloqueio.motivo} (${bloqueio.dataInicio} a ${bloqueio.dataFim})`);
-    setAlertaGlobal(`🔒 Período bloqueado com sucesso na agenda das consultoras.`);
+    setAlertaGlobal('Período bloqueado com sucesso na agenda das consultoras.');
   };
 
   const removerBloqueioAgenda = (bloqueioId: string) => {
     setBloqueios(prev => prev.filter(b => b.id !== bloqueioId));
     adicionarLogAuditoria('Bloqueio de Agenda Removido', `Bloqueio ${bloqueioId} removido`);
-    setAlertaGlobal(`🔓 Bloqueio de agenda removido com sucesso.`);
+    setAlertaGlobal('Bloqueio de agenda removido com sucesso.');
   };
 
   // ATUALIZAÇÃO DO SIG (SISTEMA INTEGRADO DE GESTÃO ACADÊMICA)
@@ -832,7 +1027,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return a;
     }));
     adicionarLogAuditoria('Sincronização SIG Atualizada', `Status SIG do aluno ID ${alunoId} alterado para ${statusSIG}`);
-    setAlertaGlobal(`📡 Status do SIG atualizado para ${statusSIG}!`);
+    setAlertaGlobal(`Status do SIG atualizado para ${statusSIG}.`);
   };
 
   // IDENTIFICAÇÃO DE ALUNOS PASSIVOS (>15 DIAS SEM AGENDAMENTO)
@@ -870,7 +1065,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setDuvidas(prev => [novaDuvida, ...prev]);
     adicionarLogAuditoria('Dúvida Enviada', `Mentorado enviou uma dúvida para a consultora`);
-    setAlertaGlobal('💬 Dúvida enviada para a mentora! Você receberá a orientação por aqui.');
+    setAlertaGlobal('Dúvida enviada para a mentora. Você receberá a orientação por aqui.');
   };
 
   const responderDuvida = (duvidaId: string, resposta: string) => {
@@ -886,7 +1081,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return d;
     }));
     adicionarLogAuditoria('Dúvida Respondida', `Dúvida respondida pela mentora`);
-    setAlertaGlobal('✅ Resposta enviada ao mentorado!');
+    setAlertaGlobal('Resposta enviada ao mentorado.');
   };
 
   const adicionarMaterial = (material: Omit<MaterialApoio, 'id' | 'criadoEm'>) => {
@@ -937,7 +1132,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     link.click();
     URL.revokeObjectURL(url);
     adicionarLogAuditoria('Backup Exportado', `Exportação completa de dados v2 realizada`);
-    setAlertaGlobal('💾 Backup v2 exportado com sucesso! Seus dados estão seguros.');
+    setAlertaGlobal('Backup v2 exportado com sucesso.');
   };
 
   const restaurarBackupCloud = (jsonString: string): boolean => {
@@ -953,7 +1148,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.duvidas) setDuvidas(data.duvidas);
         if (data.materiais) setMateriais(data.materiais);
         adicionarLogAuditoria('Backup Restaurado', `Base de dados restaurada via arquivo JSON`);
-        setAlertaGlobal('♻️ Backup restaurado com sucesso! Todos os registros foram restabelecidos.');
+        setAlertaGlobal('Backup restaurado com sucesso. Todos os registros foram restabelecidos.');
         return true;
       }
       return false;
@@ -972,7 +1167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDuvidas(INITIAL_DUVIDAS);
     setMateriais(INITIAL_MATERIAIS);
     localStorage.clear();
-    setAlertaGlobal('🔄 Dados de demonstração recarregados com Super Admin, Regis, Max, Aline, Laiza e Arthur!');
+    setAlertaGlobal('Dados de demonstração recarregados com sucesso.');
   };
 
   return (
@@ -982,15 +1177,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       usuarios, bloqueios, auditoria,
       theme, toggleTheme,
       isSidebarCollapsed, toggleSidebar,
+      isMobileMenuOpen, setIsMobileMenuOpen, toggleMobileMenu,
       activeTab, setActiveTab,
       consultoraAtiva, setConsultoraAtiva,
       alunos, consultores, agendamentos, diarios, duvidas, materiais,
       selectedAlunoId, setSelectedAlunoId,
       alertaGlobal, setAlertaGlobal,
-      login, logout, simularRole, adicionarUsuario, alternarStatusUsuario, adicionarLogAuditoria,
-      cadastrarAluno, agendarSessao, marcarPresenca, reagendarSessao, reagendarEmCascata, cancelarSessao,
+      login, logout, simularRole, adicionarUsuario, alternarStatusUsuario, 
+      removerUsuarioPreservandoDados, restaurarUsuarioRemovido, adicionarLogAuditoria,
+      cadastrarAluno, atualizarTrilhaAluno, agendarSessao, marcarPresenca, reagendarSessao, reagendarEmCascata, cancelarSessao,
+      gradeAbertaAte, setGradeAbertaAte,
       adicionarBloqueioAgenda, removerBloqueioAgenda, atualizarStatusSIG, getAlunosPassivos,
-      enviarLembreteWhatsApp, salvarDiarioDeBordo, anexarPdfDiagnostico, enviarDuvida, responderDuvida,
+      enviarLembreteWhatsApp, dispararMensagemWhatsApp, salvarDiarioDeBordo, anexarPdfDiagnostico, enviarDuvida, responderDuvida,
       adicionarMaterial, atualizarStatusMei,
       exportarBackupCloud, restaurarBackupCloud, resetarDadosDemo
     }}>

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { CoNexoLogo } from './CoNexoLogo';
-import { 
-  Calendar, MessageSquare, Users, BookOpen, 
-  HelpCircle, FileText, ShieldCheck, FileCheck, 
-  MessageCircle, BarChart3, TrendingUp, Clock, 
-  LogOut, Sun, Moon, Pin, PinOff, Crown, Eye, Lock,
-  AlertCircle, DollarSign
+import { Tooltip } from './ui';
+import { cn } from '../lib/utils';
+import {
+  Calendar, MessageSquare, Users, BookOpen,
+  HelpCircle, FileText, FileCheck,
+  MessageCircle, BarChart3, TrendingUp, Clock,
+  LogOut, Sun, Moon, Pin, PinOff, Shield, Eye,
+  AlertCircle, DollarSign, X
 } from 'lucide-react';
 
 interface TabItem {
@@ -16,189 +18,220 @@ interface TabItem {
 }
 
 export const Sidebar: React.FC = () => {
-  const { 
-    role, setRole, 
-    activeTab, setActiveTab, 
-    theme, toggleTheme 
+  const {
+    role, logout,
+    activeTab, setActiveTab,
+    theme, toggleTheme,
+    isMobileMenuOpen, setIsMobileMenuOpen
   } = useApp();
 
-  // Estado de hover: o menu expande com o mouse em cima e se retrai automaticamente ao sair
   const [isHovered, setIsHovered] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
 
-  const isExpanded = isPinned || isHovered;
+  const isExpanded = isPinned || isHovered || isMobileMenuOpen;
 
-  // Nomes oficiais dos perfis
   const profileNames: Record<string, string> = {
     superadmin: 'Super Admin',
-    regis: 'Gestão (Admin)',
+    regis: 'Gestão',
     max: 'Recepção',
-    aline: 'Mentor(a)',
-    arthur: 'Aluno(a)'
+    aline: 'Aline Silva',
+    laize: 'Laize Oliveira',
+    arthur: 'Mentorado'
   };
 
   const currentProfileName = role ? profileNames[role] || '' : '';
 
-  // Abas de funcionalidades específicas de cada perfil
   const roleTabs: Record<string, TabItem[]> = {
     superadmin: [
-      { id: 'operadores', label: 'Gestão de Usuários', icon: <Users className="w-5 h-5" /> },
-      { id: 'auditoria', label: 'Logs de Auditoria', icon: <Clock className="w-5 h-5" /> },
-      { id: 'simulador', label: 'Simulador de Perfis', icon: <Eye className="w-5 h-5" /> },
+      { id: 'operadores', label: 'Gestão de Usuários', icon: <Users className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'auditoria', label: 'Logs de Auditoria', icon: <Clock className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'simulador', label: 'Simulador de Perfis', icon: <Eye className="w-4 h-4" strokeWidth={1.75} /> },
     ],
     regis: [
-      { id: 'kpis', label: 'Dashboard Executivo', icon: <BarChart3 className="w-5 h-5" /> },
-      { id: 'funil', label: 'Funil do Programa', icon: <TrendingUp className="w-5 h-5" /> },
-      { id: 'calendario_abertura', label: 'Abertura & Bloqueios', icon: <Calendar className="w-5 h-5" /> },
-      { id: 'anti_limbo', label: 'Fila Anti-Limbo (30/60d)', icon: <Clock className="w-5 h-5" /> },
+      { id: 'kpis', label: 'Dashboard Executivo', icon: <BarChart3 className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'funil', label: 'Funil do Programa', icon: <TrendingUp className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'calendario_abertura', label: 'Abertura & Bloqueios', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'anti_limbo', label: 'Fila Anti-Limbo (30/60d)', icon: <Clock className="w-4 h-4" strokeWidth={1.75} /> },
     ],
     max: [
-      { id: 'agenda', label: 'Grade de Atendimentos', icon: <Calendar className="w-5 h-5" /> },
-      { id: 'passivos', label: 'Lista de Passivos (>15d)', icon: <AlertCircle className="w-5 h-5" /> },
-      { id: 'lembretes', label: 'Lembretes WhatsApp', icon: <MessageSquare className="w-5 h-5" /> },
-      { id: 'alunos', label: 'Alunos & SIG', icon: <Users className="w-5 h-5" /> },
+      { id: 'agenda', label: 'Grade de Atendimentos', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'passivos', label: 'Lista de Passivos (>15d)', icon: <AlertCircle className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'lembretes', label: 'Lembretes WhatsApp', icon: <MessageSquare className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'alunos', label: 'Alunos & Cadastros', icon: <Users className="w-4 h-4" strokeWidth={1.75} /> },
     ],
     aline: [
-      { id: 'prontuario', label: 'Prontuário & Diagnóstico', icon: <BookOpen className="w-5 h-5" /> },
-      { id: 'triagem', label: 'Entrevista de Triagem', icon: <FileText className="w-5 h-5" /> },
-      { id: 'grade', label: 'Minha Grade', icon: <Calendar className="w-5 h-5" /> },
-      { id: 'duvidas', label: 'Dúvidas dos Alunos', icon: <HelpCircle className="w-5 h-5" /> },
-      { id: 'materiais', label: 'Materiais de Apoio', icon: <FileCheck className="w-5 h-5" /> },
+      { id: 'prontuario', label: 'Prontuário & Diagnóstico', icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'triagem', label: 'Entrevista de Triagem', icon: <FileText className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'grade', label: 'Minha Grade', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'duvidas', label: 'Dúvidas dos Alunos', icon: <HelpCircle className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'materiais', label: 'Materiais de Apoio', icon: <FileCheck className="w-4 h-4" strokeWidth={1.75} /> },
+    ],
+    laize: [
+      { id: 'prontuario', label: 'Prontuário & Diagnóstico', icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'triagem', label: 'Entrevista de Triagem', icon: <FileText className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'grade', label: 'Minha Grade', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'duvidas', label: 'Dúvidas dos Alunos', icon: <HelpCircle className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'materiais', label: 'Materiais de Apoio', icon: <FileCheck className="w-4 h-4" strokeWidth={1.75} /> },
     ],
     arthur: [
-      { id: 'proximo', label: 'Agendamento', icon: <Calendar className="w-5 h-5" /> },
-      { id: 'diario', label: 'Minhas Tarefas & PDF', icon: <FileCheck className="w-5 h-5" /> },
-      { id: 'ferramentas', label: 'Ferramentas Práticas', icon: <DollarSign className="w-5 h-5" /> },
-      { id: 'duvidas', label: 'Dúvidas', icon: <MessageCircle className="w-5 h-5" /> },
-      { id: 'materiais', label: 'Materiais', icon: <BookOpen className="w-5 h-5" /> },
+      { id: 'proximo', label: 'Agendamento', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'diario', label: 'Minhas Tarefas & PDF', icon: <FileCheck className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'ferramentas', label: 'Ferramentas Práticas', icon: <DollarSign className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'duvidas', label: 'Dúvidas', icon: <MessageCircle className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'materiais', label: 'Materiais', icon: <BookOpen className="w-4 h-4" strokeWidth={1.75} /> },
     ],
   };
 
   const currentTabs = role ? roleTabs[role] || [] : [];
 
   return (
-    <aside 
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      className={`fixed top-0 left-0 z-50 h-screen transition-all duration-300 ease-in-out flex flex-col justify-between border-r ${
-        isExpanded ? 'w-64 shadow-2xl' : 'w-20 shadow-xs'
-      } bg-white dark:bg-[#161B22] border-slate-200 dark:border-slate-800 text-[#1A1A1A] dark:text-slate-100`}
-    >
-      {/* 1. TOPO: Logo Centralizada e Nome do Perfil Escolhido */}
-      <div className="pt-6 pb-4 px-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-col items-center">
-        {/* Logo centralizada */}
-        <div className="flex justify-center items-center w-full min-h-[36px]">
-          {isExpanded ? (
-            <CoNexoLogo size="md" variant={theme === 'dark' ? 'dark' : 'light'} withTagline={false} />
-          ) : (
-            <div className="font-extrabold text-2xl font-['Montserrat'] tracking-tight select-none">
-              <span className="text-[#A1D900]">co.</span>
-            </div>
-          )}
-        </div>
+    <>
+      {isMobileMenuOpen && (
+        <div
+          onClick={() => setIsMobileMenuOpen(false)}
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] md:hidden"
+          aria-hidden="true"
+        />
+      )}
 
-        {/* Nome do perfil escolhido */}
-        <div className="mt-3 text-center w-full">
-          {isExpanded ? (
-            <div className="flex items-center justify-center gap-1.5 text-sm font-bold text-[#004B8D] dark:text-[#A1D900] tracking-wide font-['Montserrat']">
-              {role === 'superadmin' && <Crown className="w-4 h-4 text-purple-600 dark:text-purple-400" />}
-              <span>{currentProfileName}</span>
-            </div>
-          ) : (
-            <div 
-              className={`text-[10px] font-bold truncate px-1.5 py-0.5 rounded-md ${
-                role === 'superadmin' 
-                  ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300' 
-                  : 'text-[#004B8D] dark:text-[#A1D900] bg-blue-50 dark:bg-slate-800'
-              }`}
-              title={`Perfil: ${currentProfileName}`}
-            >
-              {role === 'superadmin' ? 'ADM' : currentProfileName.slice(0, 3)}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 2. MEIO: Botões para aba de cada funcionalidade do perfil */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
-        {currentTabs.map(tab => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              title={!isExpanded ? tab.label : undefined}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 cursor-pointer ${
-                isActive
-                  ? role === 'superadmin' 
-                    ? 'bg-purple-700 text-white shadow-xs font-["Montserrat"]'
-                    : 'bg-[#004B8D] text-white shadow-xs font-["Montserrat"]'
-                  : 'text-[#1A1A1A] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 font-medium'
-              } ${!isExpanded ? 'justify-center' : 'justify-start'}`}
-            >
-              <span className={isActive ? (role === 'superadmin' ? 'text-yellow-300' : 'text-[#A1D900]') : 'text-[#004B8D] dark:text-slate-400'}>
-                {tab.icon}
+      <aside
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        className={cn(
+          'fixed top-0 left-0 z-50 h-screen flex flex-col justify-between',
+          'bg-surface border-r border-border-subtle text-foreground',
+          'transition-[width,transform] duration-200 ease-out',
+          isExpanded ? 'w-60' : 'w-16',
+          isMobileMenuOpen
+            ? 'translate-x-0 w-64 max-w-[82vw]'
+            : '-translate-x-full md:translate-x-0'
+        )}
+      >
+        {/* Topo: Marca e Perfil */}
+        <div className="h-14 px-3 border-b border-border-subtle flex items-center justify-between gap-2 shrink-0">
+          <div className={cn('flex items-center min-w-0', !isExpanded && 'w-full justify-center')}>
+            {isExpanded ? (
+              <CoNexoLogo size="sm" />
+            ) : (
+              <span className="font-extrabold text-lg font-brand tracking-tight text-brand-lime select-none">
+                co.
               </span>
-              {isExpanded && (
-                <span className="truncate">{tab.label}</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="md:hidden p-1.5 rounded-control text-foreground-muted hover:text-foreground hover:bg-subtle cursor-pointer"
+            aria-label="Fechar menu"
+          >
+            <X className="w-4 h-4" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {/* Badge de perfil ativo */}
+        <div className={cn('px-3 pt-3 pb-1', !isExpanded && 'flex justify-center')}>
+          {isExpanded ? (
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-control bg-subtle border border-border-subtle">
+              {role === 'superadmin' && (
+                <Shield className="w-3.5 h-3.5 text-accent-soft-text shrink-0" strokeWidth={1.75} />
               )}
+              <span className="text-[11px] font-medium text-foreground-secondary truncate">
+                {currentProfileName}
+              </span>
+            </div>
+          ) : (
+            <Tooltip content={`Perfil: ${currentProfileName}`}>
+              <div className="w-9 h-7 rounded-control bg-subtle border border-border-subtle flex items-center justify-center text-[10px] font-semibold text-foreground-secondary uppercase">
+                {role === 'superadmin' ? 'ADM' : currentProfileName.slice(0, 3)}
+              </div>
+            </Tooltip>
+          )}
+        </div>
+
+        {/* Navegação */}
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1" aria-label="Navegação principal">
+          {currentTabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <Tooltip key={tab.id} content={tab.label} disabled={isExpanded}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className={cn(
+                    'w-full flex items-center gap-2.5 h-9 px-2.5 rounded-control text-xs font-medium transition-colors duration-150 cursor-pointer',
+                    isActive
+                      ? 'bg-accent text-accent-foreground'
+                      : 'text-foreground-secondary hover:text-foreground hover:bg-subtle',
+                    !isExpanded && 'justify-center px-0'
+                  )}
+                >
+                  <span className="shrink-0">{tab.icon}</span>
+                  {isExpanded && <span className="truncate">{tab.label}</span>}
+                </button>
+              </Tooltip>
+            );
+          })}
+        </nav>
+
+        {/* Rodapé da Sidebar */}
+        <div className="p-2.5 border-t border-border-subtle space-y-1 shrink-0">
+          <Tooltip content={theme === 'dark' ? 'Tema Claro' : 'Tema Escuro'} disabled={isExpanded}>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className={cn(
+                'w-full flex items-center gap-2.5 h-8 px-2.5 rounded-control text-xs font-medium text-foreground-secondary hover:text-foreground hover:bg-subtle transition-colors cursor-pointer',
+                !isExpanded && 'justify-center px-0'
+              )}
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              ) : (
+                <Moon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              )}
+              {isExpanded && <span className="truncate">{theme === 'dark' ? 'Tema Claro' : 'Tema Escuro'}</span>}
             </button>
-          );
-        })}
-      </div>
+          </Tooltip>
 
-      {/* 3. FINAL DA BARRA: Trocar Perfil, Trocar Tema Claro/Escuro e Modo Retrátil */}
-      <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
-        {/* Botão de Trocar Tema Claro/Escuro */}
-        <button
-          onClick={toggleTheme}
-          title={!isExpanded ? (theme === 'dark' ? 'Tema Claro' : 'Tema Escuro') : undefined}
-          className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
-            !isExpanded ? 'justify-center' : 'justify-start'
-          }`}
-        >
-          {theme === 'dark' ? (
-            <Sun className="w-4 h-4 text-[#A1D900]" />
-          ) : (
-            <Moon className="w-4 h-4 text-[#004B8D]" />
-          )}
-          {isExpanded && (
-            <span>{theme === 'dark' ? 'Tema Claro' : 'Tema Escuro'}</span>
-          )}
-        </button>
+          <Tooltip content="Sair / Trocar Perfil" disabled={isExpanded}>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                setIsMobileMenuOpen(false);
+              }}
+              className={cn(
+                'w-full flex items-center gap-2.5 h-8 px-2.5 rounded-control text-xs font-medium text-foreground-secondary hover:text-danger-text hover:bg-danger-bg transition-colors cursor-pointer',
+                !isExpanded && 'justify-center px-0'
+              )}
+            >
+              <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              {isExpanded && <span className="truncate">Sair da Conta</span>}
+            </button>
+          </Tooltip>
 
-        {/* Botão de Trocar Perfil */}
-        <button
-          onClick={() => setRole(null)}
-          title={!isExpanded ? 'Sair / Trocar Perfil' : undefined}
-          className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer ${
-            !isExpanded ? 'justify-center' : 'justify-start'
-          }`}
-        >
-          <LogOut className="w-4 h-4" />
-          {isExpanded && (
-            <span>Sair da Conta</span>
-          )}
-        </button>
-
-        {/* Indicador de Auto-Retração / Trava opcional */}
-        <button
-          onClick={() => setIsPinned(!isPinned)}
-          title={isPinned ? 'Desafixar (ativar retração automática ao tirar o mouse)' : 'Fixar menu aberto'}
-          className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
-            !isExpanded ? 'justify-center' : 'justify-between'
-          }`}
-        >
-          {isExpanded && (
-            <span>{isPinned ? 'Menu fixado' : 'Auto-retração ativa'}</span>
-          )}
-          {isPinned ? (
-            <Pin className="w-3.5 h-3.5 text-[#004B8D] dark:text-[#A1D900]" />
-          ) : (
-            <PinOff className="w-3.5 h-3.5" />
-          )}
-        </button>
-      </div>
-    </aside>
+          <button
+            type="button"
+            onClick={() => setIsPinned(!isPinned)}
+            title={isPinned ? 'Desafixar menu' : 'Fixar menu aberto'}
+            className={cn(
+              'hidden md:flex w-full items-center gap-2 h-7 px-2.5 rounded-control text-[11px] font-medium text-foreground-muted hover:text-foreground hover:bg-subtle transition-colors cursor-pointer',
+              !isExpanded ? 'justify-center px-0' : 'justify-between'
+            )}
+          >
+            {isExpanded && <span className="truncate">{isPinned ? 'Menu fixado' : 'Auto-retração'}</span>}
+            {isPinned ? (
+              <Pin className="w-3.5 h-3.5 text-accent-soft-text shrink-0" strokeWidth={1.75} />
+            ) : (
+              <PinOff className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+            )}
+          </button>
+        </div>
+      </aside>
+    </>
   );
 };

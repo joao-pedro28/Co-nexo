@@ -1,4 +1,4 @@
-export type Role = 'superadmin' | 'regis' | 'max' | 'aline' | 'arthur' | null;
+export type Role = 'superadmin' | 'regis' | 'max' | 'aline' | 'laize' | 'arthur' | null;
 
 export type Trilha = 
   | 'Trilha 1 (Ideação)'
@@ -55,6 +55,8 @@ export interface UsuarioSistema {
   role: Role;
   cargo: string;
   ativo: boolean;
+  removido?: boolean;
+  dataRemocao?: string;
   ultimoAcesso?: string;
 }
 
@@ -177,6 +179,7 @@ export interface MaterialApoio {
   descricao: string;
   linkOuTexto: string;
   adicionadoPor: string;
+  destinatarioAlunoId?: string; // se preenchido, enviado apenas para este aluno; se vazio, geral
   criadoEm: string;
 }
 

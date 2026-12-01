@@ -37,12 +37,22 @@ export const INITIAL_USUARIOS: UsuarioSistema[] = [
   {
     id: 'u_aline',
     nome: 'Aline Silva',
-    email: 'mentoria@conexo.senac.br',
-    senha: 'mentoria',
+    email: 'aline@conexo.senac.br',
+    senha: 'aline',
     role: 'aline',
     cargo: 'Consultora de Negócios (Manhã e Tarde)',
     ativo: true,
-    ultimoAcesso: 'Ontem às 17:00'
+    ultimoAcesso: 'Hoje às 14:00'
+  },
+  {
+    id: 'u_laize',
+    nome: 'Laize Oliveira',
+    email: 'laize@conexo.senac.br',
+    senha: 'laize',
+    role: 'laize',
+    cargo: 'Consultora de Negócios (Noite)',
+    ativo: true,
+    ultimoAcesso: 'Hoje às 18:30'
   },
   {
     id: 'u_arthur',
@@ -67,8 +77,8 @@ export const INITIAL_CONSULTORES: Consultor[] = [
   },
   {
     id: 'c2',
-    nome: 'Laiza Oliveira',
-    email: 'laiza.consultora@senac.br',
+    nome: 'Laize Oliveira',
+    email: 'laize.consultora@senac.br',
     turnoPadrao: 'Noite (18h-22h)',
     salaPadrao: 'Sala 205 - Bloco Inovação',
     especialidade: 'Modelo de Negócios, Validação e Vendas'
@@ -104,6 +114,7 @@ export const INITIAL_BLOQUEIOS: BloqueioAgenda[] = [
   },
   {
     id: 'bl3',
+    consultorId: 'todos',
     tipo: 'feriado_recesso',
     dataInicio: '2026-12-24',
     dataFim: '2027-01-02',

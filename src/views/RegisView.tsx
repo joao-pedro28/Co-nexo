@@ -1,81 +1,113 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { 
-  BarChart3, Award, Clock, TrendingUp, FileSpreadsheet,
+import { StatusMEI } from '../types';
+import {
+  Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle,
+  Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard
+} from '../components/ui';
+import { cn, formatarTipoBloqueio } from '../lib/utils';
+import {
+  BarChart3, Clock, TrendingUp, FileSpreadsheet,
   AlertTriangle, CheckCircle2, Users, Target, Calendar,
-  MessageSquare, Briefcase, Activity, CheckCheck, Building2,
-  Sparkles, Lock, Unlock, Plus, Trash2, CalendarDays
+  Activity, Building2, Lock, Unlock, Plus, Trash2, Printer, Layers,
+  Search
 } from 'lucide-react';
-import { BloqueioAgenda } from '../types';
+import { toast } from 'sonner';
+
+type EstratTipo = 'assiduidade' | 'conversao_mei' | 'horas' | 'retencao' | 'trilhas' | 'acompanhamento' | null;
 
 export const RegisView: React.FC = () => {
-  const { 
-    alunos, agendamentos, diarios, duvidas, consultores, activeTab,
+  const {
+    alunos, agendamentos, diarios, consultores, activeTab, setActiveTab,
     atualizarStatusMei, bloqueios, adicionarBloqueioAgenda, removerBloqueioAgenda,
-    getAlunosPassivos
+    getAlunosPassivos, gradeAbertaAte, setGradeAbertaAte
   } = useApp();
 
   const [filtroFunil, setFiltroFunil] = useState<string>('todos');
+  const [showModalImpressaoABNT, setShowModalImpressaoABNT] = useState(false);
+
+  const [modalEstrat, setModalEstrat] = useState<{
+    aberta: boolean;
+    tipo: EstratTipo;
+    titulo: string;
+    subtitulo: string;
+  }>({ aberta: false, tipo: null, titulo: '', subtitulo: '' });
+  const [buscaEstrat, setBuscaEstrat] = useState('');
 
   // Estados de Bloqueio de Agenda
   const [modalNovoBloqueio, setModalNovoBloqueio] = useState(false);
-  const [bloqConsultorId, setBloqConsultorId] = useState<'todos' | string>('c_aline');
+  const [bloqConsultorId, setBloqConsultorId] = useState<string>('todos');
   const [bloqTipo, setBloqTipo] = useState<'ferias' | 'licenca' | 'feriado' | 'recesso' | 'manutencao'>('ferias');
   const [bloqMotivo, setBloqMotivo] = useState('');
   const [bloqDataInicio, setBloqDataInicio] = useState(() => new Date().toISOString().split('T')[0]);
   const [bloqDataFim, setBloqDataFim] = useState(() => new Date().toISOString().split('T')[0]);
 
-  // Estado de Janela de Abertura Trimestral
-  const [gradeAbertaAte, setGradeAbertaAte] = useState('31 de Janeiro de 2027');
-
-  // Cálculos Estratégicos & Métricas Executivas da Gestão
+  // Cálculos Estratégicos
   const totalAlunos = alunos.length;
-  const totalMeisAbertos = alunos.filter(a => a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado').length;
-  const totalMeisEmProcesso = alunos.filter(a => a.statusMei === 'Em Análise / Documentação').length;
-  const totalInformais = alunos.filter(a => a.statusMei === 'Informal / Sem CNPJ').length;
-  const totalDesistentesMei = alunos.filter(a => a.statusMei === 'Desistência / Sem Interesse').length;
+  const totalMeisAbertos = alunos.filter((a) => a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado').length;
+  const totalMeisEmProcesso = alunos.filter((a) => a.statusMei === 'Em Análise / Documentação').length;
+  const totalInformais = alunos.filter((a) => a.statusMei === 'Informal / Sem CNPJ').length;
   const taxaConversaoMei = totalAlunos > 0 ? ((totalMeisAbertos / totalAlunos) * 100).toFixed(1) : '0.0';
 
-  const agendamentosRealizados = agendamentos.filter(a => a.status === 'realizado');
-  const totalHorasExecutadas = agendamentosRealizados.reduce((acc, curr) => {
-    return acc + (curr.tipo === 'triagem' ? 1 : curr.tipo === 'diagnostico_1h' ? 1 : 2);
-  }, 0);
+  const agendamentosRealizados = agendamentos.filter((a) => a.status === 'realizado');
+  const totalHorasExecutadas = agendamentosRealizados.reduce(
+    (acc, curr) => acc + (curr.tipo === 'triagem' ? 1 : curr.tipo === 'diagnostico_1h' ? 1 : 2),
+    0
+  );
   const mediaHorasPorAluno = totalAlunos > 0 ? (totalHorasExecutadas / totalAlunos).toFixed(1) : '0.0';
 
-  const totalFaltasGerais = agendamentos.filter(a => a.status === 'falta_injustificada' || a.status === 'cancelado_menos_24h').length;
+  const totalFaltasGerais = agendamentos.filter(
+    (a) => a.status === 'falta_injustificada' || a.status === 'cancelado_menos_24h'
+  ).length;
   const totalSessoesFinalizadas = agendamentosRealizados.length + totalFaltasGerais;
-  const taxaNoShow = totalSessoesFinalizadas > 0 
+  const taxaNoShow = totalSessoesFinalizadas > 0
     ? ((totalFaltasGerais / totalSessoesFinalizadas) * 100).toFixed(1)
     : '0.0';
   const taxaAssiduidade = (100 - Number(taxaNoShow)).toFixed(1);
 
-  const alunosDesligados = alunos.filter(a => a.statusPrograma === 'Desligado');
+  const alunosDesligados = alunos.filter((a) => a.statusPrograma === 'Desligado');
   const totalDesligados = alunosDesligados.length;
   const totalAlunosAtivos = totalAlunos - totalDesligados;
   const taxaRetencao = totalAlunos > 0 ? ((totalAlunosAtivos / totalAlunos) * 100).toFixed(1) : '100.0';
 
   const alunosPassivos = getAlunosPassivos();
-  const alunosRiscoPreventivo = alunos.filter(a => (a.totalFaltas === 1 || a.totalReagendamentos === 2) && a.statusPrograma !== 'Desligado');
-  const filaAntiLimbo = alunos.filter(a => a.statusPrograma === 'Concluído' || a.dataFollowUp30d);
+  const alunosRiscoPreventivo = alunos.filter(
+    (a) => (a.totalFaltas === 1 || a.totalReagendamentos === 2) && a.statusPrograma !== 'Desligado'
+  );
+  const filaAntiLimbo = alunos.filter((a) => a.statusPrograma === 'Concluído' || a.dataFollowUp30d);
+
+  const estratTrilha = {
+    ideacao: alunos.filter((a) => a.trilha === 'Trilha 1 (Ideação)' || (!a.trilha && a.statusPrograma.includes('1'))).length,
+    operacao: alunos.filter((a) => a.trilha === 'Trilha 2 (Operação)' || a.statusPrograma.includes('2') || a.statusPrograma.includes('3')).length,
+    tracao: alunos.filter((a) => a.trilha === 'Trilha 3 (Tração)' || a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')).length,
+  };
 
   const contagemFunil = {
-    inscritos: alunos.filter(a => a.statusPrograma === 'Inscrito' || a.statusPrograma.includes('Agendada')).length,
-    emTrilha: alunos.filter(a => a.statusPrograma.startsWith('Em Trilha')).length,
-    concluidos: alunos.filter(a => a.statusPrograma === 'Concluído').length,
+    inscritos: alunos.filter((a) => a.statusPrograma === 'Inscrito' || a.statusPrograma.includes('Agendada')).length,
+    emTrilha: alunos.filter((a) => a.statusPrograma.startsWith('Em Trilha')).length,
+    concluidos: alunos.filter((a) => a.statusPrograma === 'Concluído').length,
     meiAberto: totalMeisAbertos,
-    desligados: totalDesligados
+    desligados: totalDesligados,
   };
 
   const handleCriarBloqueio = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bloqMotivo || !bloqDataInicio || !bloqDataFim) return;
+    if (!bloqMotivo.trim() || !bloqDataInicio || !bloqDataFim) {
+      toast.error('Preencha motivo e período do bloqueio.');
+      return;
+    }
+
+    if (bloqDataFim < bloqDataInicio) {
+      toast.error('Período inválido: a data final não pode ser anterior à data inicial.');
+      return;
+    }
 
     adicionarBloqueioAgenda({
       consultorId: bloqConsultorId,
       dataInicio: bloqDataInicio,
       dataFim: bloqDataFim,
-      motivo: bloqMotivo,
-      tipo: bloqTipo
+      motivo: bloqMotivo.trim(),
+      tipo: bloqTipo,
     });
 
     setBloqMotivo('');
@@ -84,12 +116,12 @@ export const RegisView: React.FC = () => {
 
   const handleAbrirProximoPeriodo = () => {
     setGradeAbertaAte('30 de Abril de 2027 (2º Trimestre)');
-    alert('Grade de agendamento expandida com sucesso até 30 de Abril de 2027 para a Recepção (Max) e Consultoras!');
+    toast.success('Grade de agendamento expandida até 30 de Abril de 2027 para Recepção e Consultoras.');
   };
 
   const exportarRelatorioCsv = () => {
     let csv = 'ID,Nome,WhatsApp,Negocio,Ramo,Turma_SIG,Status_SIG,Status_Programa,Status_MEI,Encontros,Faltas,Reagendamentos,Cadastro\n';
-    alunos.forEach(a => {
+    alunos.forEach((a) => {
       csv += `${a.id},"${a.nome}","${a.whatsapp}","${a.negocio}","${a.ramo}","${a.codigoTurmaSIG || ''}","${a.statusSincronizacaoSIG || ''}","${a.statusPrograma}","${a.statusMei}",${a.encontrosRealizados},${a.totalFaltas},${a.totalReagendamentos},${a.dataCadastro}\n`;
     });
 
@@ -100,511 +132,627 @@ export const RegisView: React.FC = () => {
     link.download = `relatorio_gestao_conexo_saj_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+    toast.success('Relatório CSV exportado com sucesso.');
   };
 
-  return (
-    <div className="space-y-6 animate-fadeIn pb-12 font-['Inter']">
-      {/* Banner da Gestão Co.Nexo */}
-      <div className="bg-[#004B8D] rounded-3xl p-6 sm:p-7 text-white shadow-lg border-b-4 border-[#A1D900] flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-[#A1D900] text-xs font-bold uppercase tracking-wider mb-1 font-['Montserrat']">
-            <span>Administrador de Gestão</span>
-            <span>•</span>
-            <span>Régis Santos (SENAC SAJ)</span>
-          </div>
-          <h2 className="text-2xl font-bold font-['Montserrat']">Painel Executivo & Governança da Grade</h2>
-          <p className="text-blue-100/90 text-xs mt-1">
-            Metas do programa, abertura de períodos, bloqueios de agenda das consultoras e monitoramento anti-limbo.
-          </p>
-        </div>
+  const openEstrat = (tipo: EstratTipo, titulo: string, subtitulo: string) => {
+    setBuscaEstrat('');
+    setModalEstrat({ aberta: true, tipo, titulo, subtitulo });
+  };
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={exportarRelatorioCsv}
-            className="px-4 py-2.5 rounded-xl bg-[#A1D900] text-slate-900 font-bold text-xs hover:bg-[#8ec200] transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-slate-900" />
-            <span>Exportar CSV Executivo</span>
-          </button>
-        </div>
+  const alunosFiltradosFunil = alunos.filter((a) => {
+    if (filtroFunil === 'todos') return true;
+    if (filtroFunil === 'inscritos') return a.statusPrograma === 'Inscrito' || a.statusPrograma.includes('Agendada');
+    if (filtroFunil === 'emTrilha') return a.statusPrograma.startsWith('Em Trilha');
+    if (filtroFunil === 'concluidos') return a.statusPrograma === 'Concluído';
+    if (filtroFunil === 'mei') return a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado';
+    if (filtroFunil === 'desligados') return a.statusPrograma === 'Desligado';
+    return true;
+  });
+
+  const alunosEstrat = alunos.filter((a) => {
+    const q = buscaEstrat.toLowerCase();
+    const matchBusca = !q || a.nome.toLowerCase().includes(q) || a.negocio.toLowerCase().includes(q);
+    if (!matchBusca) return false;
+    if (modalEstrat.tipo === 'conversao_mei') return a.statusMei === 'MEI Aberto e Ativo' || a.statusMei === 'Em Análise / Documentação';
+    if (modalEstrat.tipo === 'retencao') return a.statusPrograma === 'Desligado' || a.totalFaltas >= 1;
+    return true;
+  });
+
+  const tabs = [
+    { id: 'kpis', label: 'Dashboard Executivo', icon: <BarChart3 className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'funil', label: 'Funil do Programa', icon: <TrendingUp className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'calendario_abertura', label: 'Abertura & Bloqueios', icon: <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'anti_limbo', label: 'Fila Anti-Limbo (30/60d)', icon: <Clock className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+  ];
+
+  const totalBase = Math.max(totalAlunos, 1);
+
+  return (
+    <div className="space-y-6 pb-8">
+      <PageHeader
+        eyebrow="Administrador de Gestão · Régis Santos · SENAC SAJ"
+        title="Painel Executivo & Governança da Grade"
+        description="Metas do programa, abertura de períodos, bloqueios de agenda das consultoras e monitoramento anti-limbo."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setShowModalImpressaoABNT(true)}>
+              <Printer className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Imprimir A4 (ABNT)
+            </Button>
+            <Button variant="primary" size="sm" onClick={exportarRelatorioCsv}>
+              <FileSpreadsheet className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Exportar CSV
+            </Button>
+          </>
+        }
+      />
+
+      {/* KPIs Executivos */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard
+          label="Taxa de Assiduidade"
+          value={`${taxaAssiduidade}%`}
+          meta={`Meta: 85% · No-show: ${taxaNoShow}%`}
+          actionLabel="Estratificar"
+          tone="success"
+          icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('assiduidade', 'Estratificação de Assiduidade', `Presença geral de ${taxaAssiduidade}% com controle de faltas e no-show.`)}
+        />
+        <StatCard
+          label="Conversão MEI"
+          value={`${taxaConversaoMei}%`}
+          meta={`${totalMeisAbertos} ativos · ${totalMeisEmProcesso} em análise`}
+          actionLabel="Estratificar"
+          tone="accent"
+          icon={<Building2 className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('conversao_mei', 'Estratificação de Formalização MEI', 'Empreendedores formalizados e em processo de documentação.')}
+        />
+        <StatCard
+          label="Horas Executadas"
+          value={`${totalHorasExecutadas}h`}
+          meta={`Média de ${mediaHorasPorAluno}h por aluno`}
+          actionLabel="Estratificar"
+          tone="neutral"
+          icon={<Activity className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('horas', 'Horas de Mentoria Executadas', `${agendamentosRealizados.length} sessões concluídas na unidade SAJ.`)}
+        />
+        <StatCard
+          label="Taxa de Retenção"
+          value={`${taxaRetencao}%`}
+          meta={`${totalDesligados} desligado(s) · ${alunosRiscoPreventivo.length} em risco`}
+          actionLabel="Estratificar"
+          tone={totalDesligados > 0 ? 'warning' : 'success'}
+          icon={<Target className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => openEstrat('retencao', 'Retenção e Risco Preventivo', 'Acompanhamento de alunos em risco de desligamento por faltas ou reagendamentos.')}
+        />
       </div>
 
-      {/* Cards de KPIs Executivos */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500">Taxa de Assiduidade</span>
-            <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white font-['Montserrat']">
-            {taxaAssiduidade}%
-          </div>
-          <div className="text-[11px] text-emerald-600 mt-1 font-medium">
-            Meta: 85% • No-show: {taxaNoShow}%
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500">Conversão MEI</span>
-            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-[#004B8D] dark:text-[#A1D900]">
-              <Target className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white font-['Montserrat']">
-            {taxaConversaoMei}%
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            {totalMeisAbertos} MEIs ativos de {totalAlunos} alunos
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500">Horas de Mentoria</span>
-            <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white font-['Montserrat']">
-            {totalHorasExecutadas}h
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            Média: {mediaHorasPorAluno}h por empreendedor
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#161B22] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-medium text-slate-500">Taxa de Retenção</span>
-            <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white font-['Montserrat']">
-            {taxaRetencao}%
-          </div>
-          <div className="text-[11px] text-amber-700 mt-1 font-medium">
-            {totalAlunosAtivos} ativos ({totalDesligados} desligados)
-          </div>
-        </div>
+      {/* Navegação por abas */}
+      <div className="border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
+        {tabs.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={cn(
+                'px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap cursor-pointer',
+                active
+                  ? 'border-accent text-foreground'
+                  : 'border-transparent text-foreground-secondary hover:text-foreground'
+              )}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ABA 1: DASHBOARD EXECUTIVO */}
       {activeTab === 'kpis' && (
-        <div className="space-y-6">
-          {/* Gráfico do Funil e Distribuição de Ramos */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white dark:bg-[#161B22] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-              <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
-                <h3 className="font-bold text-slate-900 dark:text-white text-sm font-['Montserrat'] flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-[#004B8D] dark:text-[#A1D900]" />
-                  <span>Funil de Empreendedores na Trilha</span>
-                </h3>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <Card className="lg:col-span-7">
+            <CardHeader>
+              <div>
+                <CardTitle>Distribuição por Trilhas &amp; Formalização</CardTitle>
+                <CardDescription>Visão consolidada da evolução dos empreendedores ativos.</CardDescription>
               </div>
-
-              <div className="space-y-3 text-xs">
-                <div>
-                  <div className="flex justify-between text-[11px] font-semibold mb-1">
-                    <span>1. Inscrições & Triagens ({contagemFunil.inscritos})</span>
-                    <span>100%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-[#004B8D] h-full rounded-full" style={{ width: '100%' }}></div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-[11px] font-semibold mb-1">
-                    <span>2. Em Mentoria Ativa ({contagemFunil.emTrilha})</span>
-                    <span>{totalAlunos > 0 ? Math.round((contagemFunil.emTrilha / totalAlunos) * 100) : 0}%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-blue-500 h-full rounded-full" style={{ width: `${totalAlunos > 0 ? (contagemFunil.emTrilha / totalAlunos) * 100 : 0}%` }}></div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-[11px] font-semibold mb-1">
-                    <span>3. Concluídos 6 Encontros ({contagemFunil.concluidos})</span>
-                    <span>{totalAlunos > 0 ? Math.round((contagemFunil.concluidos / totalAlunos) * 100) : 0}%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${totalAlunos > 0 ? (contagemFunil.concluidos / totalAlunos) * 100 : 0}%` }}></div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-[11px] font-semibold mb-1">
-                    <span>4. Formalização MEI com CNPJ ({contagemFunil.meiAberto})</span>
-                    <span>{taxaConversaoMei}%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-[#A1D900] h-full rounded-full" style={{ width: `${taxaConversaoMei}%` }}></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-[#161B22] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-              <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
-                <h3 className="font-bold text-slate-900 dark:text-white text-sm font-['Montserrat'] flex items-center gap-2">
-                  <Briefcase className="w-4 h-4 text-purple-600" />
-                  <span>Distribuição por Ramo em SAJ</span>
-                </h3>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                {alunos.slice(0, 4).map(aluno => (
-                  <div key={aluno.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1E252E] flex justify-between items-center">
-                    <div>
-                      <span className="font-bold text-slate-900 dark:text-white block">{aluno.negocio}</span>
-                      <span className="text-[10px] text-slate-400">{aluno.ramo}</span>
+              <Badge variant="neutral" className="tabular-nums">{totalAlunos} alunos</Badge>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="space-y-3 text-xs tabular-nums">
+                {[
+                  { label: 'Trilha 1 · Ideação', count: estratTrilha.ideacao },
+                  { label: 'Trilha 2 · Operação', count: estratTrilha.operacao },
+                  { label: 'Trilha 3 · Tração', count: estratTrilha.tracao },
+                ].map((tr) => {
+                  const pct = Math.round((tr.count / totalBase) * 100);
+                  return (
+                    <div key={tr.label} className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-foreground">{tr.label}</span>
+                        <span className="text-foreground-secondary">
+                          {tr.count} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-subtle overflow-hidden">
+                        <div className="h-full bg-accent rounded-full transition-all" style={{ width: `${pct}%` }} />
+                      </div>
                     </div>
-                    <span className="text-[11px] font-semibold text-[#004B8D] dark:text-[#A1D900] bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-md">
-                      {aluno.statusPrograma}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            </div>
-          </div>
+
+              <div className="pt-4 border-t border-border-subtle grid grid-cols-3 gap-3 tabular-nums">
+                <div className="p-3 rounded-control bg-subtle/50 border border-border-subtle">
+                  <div className="text-[11px] text-foreground-muted">MEI Ativo</div>
+                  <div className="text-lg font-semibold text-foreground mt-0.5">{totalMeisAbertos}</div>
+                </div>
+                <div className="p-3 rounded-control bg-subtle/50 border border-border-subtle">
+                  <div className="text-[11px] text-foreground-muted">Em Análise</div>
+                  <div className="text-lg font-semibold text-foreground mt-0.5">{totalMeisEmProcesso}</div>
+                </div>
+                <div className="p-3 rounded-control bg-subtle/50 border border-border-subtle">
+                  <div className="text-[11px] text-foreground-muted">Informais</div>
+                  <div className="text-lg font-semibold text-foreground mt-0.5">{totalInformais}</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-5">
+            <CardHeader>
+              <div>
+                <CardTitle>Alertas Preventivos de Governança</CardTitle>
+                <CardDescription>Pontos que exigem ação da coordenação ou recepção.</CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              <div className="p-3 rounded-control border border-warning-border bg-warning-bg/60 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-warning-text">Risco Preventivo (1 falta / 2 reagend.)</div>
+                  <div className="text-[11px] text-foreground-secondary">Empreendedores próximos do limite de desligamento.</div>
+                </div>
+                <Badge variant="warning" className="tabular-nums shrink-0">{alunosRiscoPreventivo.length}</Badge>
+              </div>
+
+              <div className="p-3 rounded-control border border-border-subtle bg-subtle/40 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground">Alunos Passivos (&gt;15 dias)</div>
+                  <div className="text-[11px] text-foreground-secondary">Sem agendamento futuro registrado na grade.</div>
+                </div>
+                <Badge variant="neutral" className="tabular-nums shrink-0">{alunosPassivos.length}</Badge>
+              </div>
+
+              <div className="p-3 rounded-control border border-border-subtle bg-subtle/40 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground">Prontuários no Diário de Bordo</div>
+                  <div className="text-[11px] text-foreground-secondary">Registros pedagógicos preenchidos pelas consultoras.</div>
+                </div>
+                <Badge variant="accent" className="tabular-nums shrink-0">{diarios.length}</Badge>
+              </div>
+
+              <div className="p-3 rounded-control border border-border-subtle bg-subtle/40 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground">Bloqueios de Agenda Ativos</div>
+                  <div className="text-[11px] text-foreground-secondary">Férias, recessos e feriados da unidade.</div>
+                </div>
+                <Badge variant="neutral" className="tabular-nums shrink-0">{bloqueios.length}</Badge>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* ABA 2: ABERTURA & BLOQUEIOS DE AGENDA */}
-      {activeTab === 'calendario_abertura' && (
-        <div className="space-y-6">
-          {/* Card de Janela de Abertura Trimestral */}
-          <div className="bg-white dark:bg-[#161B22] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950 text-[#004B8D] dark:text-[#A1D900] flex items-center justify-center shrink-0">
-                <CalendarDays className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-[#004B8D] dark:text-[#A1D900] uppercase tracking-wider font-['Montserrat']">
-                  Janela de Agendamento Oficial
-                </span>
-                <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
-                  Grade de Atendimentos Aberta até: <span className="text-[#004B8D] dark:text-[#A1D900]">{gradeAbertaAte}</span>
-                </div>
-                <div className="text-xs text-slate-500">
-                  A Recepção (Max) só pode marcar sessões dentro do período autorizado pela Gestão.
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={handleAbrirProximoPeriodo}
-              className="px-4 py-2.5 rounded-xl bg-[#004B8D] hover:bg-[#00386b] text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-sm"
-            >
-              <Unlock className="w-4 h-4 text-[#A1D900]" />
-              <span>Abrir Próximo Trimestre</span>
-            </button>
+      {/* ABA 2: FUNIL DO PROGRAMA */}
+      {activeTab === 'funil' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 tabular-nums">
+            {[
+              { id: 'inscritos', label: 'Inscritos / Triagem', value: contagemFunil.inscritos },
+              { id: 'emTrilha', label: 'Em Trilha (E1–E6)', value: contagemFunil.emTrilha },
+              { id: 'concluidos', label: 'Concluídos', value: contagemFunil.concluidos },
+              { id: 'mei', label: 'MEI Formalizado', value: contagemFunil.meiAberto },
+              { id: 'desligados', label: 'Desligados', value: contagemFunil.desligados },
+            ].map((stage) => {
+              const active = filtroFunil === stage.id;
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  onClick={() => setFiltroFunil(active ? 'todos' : stage.id)}
+                  className={cn(
+                    'p-3.5 rounded-card border text-left transition-colors cursor-pointer',
+                    active
+                      ? 'border-accent bg-accent-soft/60'
+                      : 'border-border-subtle bg-surface hover:border-border-strong'
+                  )}
+                >
+                  <div className="text-[11px] text-foreground-muted truncate">{stage.label}</div>
+                  <div className="text-xl font-semibold text-foreground mt-1">{stage.value}</div>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Gestão de Bloqueios de Agenda das Consultoras */}
-          <div className="bg-white dark:bg-[#161B22] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
+          <Card>
+            <CardHeader>
               <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base font-['Montserrat'] flex items-center gap-2">
-                  <Lock className="w-5 h-5 text-amber-600" />
-                  <span>Bloqueios de Agenda das Consultoras (Férias / Recesso / Feriados)</span>
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Períodos bloqueados impedem novos agendamentos e protegem a disponibilidade de Aline e Laiza.
-                </p>
+                <CardTitle>Carteira de Empreendedores no Funil</CardTitle>
+                <CardDescription>Atualize o status de formalização MEI diretamente na linha do empreendedor.</CardDescription>
               </div>
-
-              <button
-                onClick={() => setModalNovoBloqueio(true)}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Novo Bloqueio</span>
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 font-semibold uppercase tracking-wider font-['Montserrat']">
-                  <tr>
-                    <th className="py-3 px-4">Consultora Afetada</th>
-                    <th className="py-3 px-4">Tipo de Bloqueio</th>
-                    <th className="py-3 px-4">Motivo / Descrição</th>
-                    <th className="py-3 px-4">Período (Início a Fim)</th>
-                    <th className="py-3 px-4 text-right">Ação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                  {bloqueios.map(bloq => {
-                    const consultor = consultores.find(c => c.id === bloq.consultorId);
-                    const nomeConsultor = bloq.consultorId === 'todos' ? 'Todas as Consultoras' : consultor?.nome || 'Aline Silva';
-
-                    return (
-                      <tr key={bloq.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                        <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
-                          {nomeConsultor}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            bloq.tipo === 'ferias' ? 'bg-amber-100 text-amber-800' :
-                            bloq.tipo === 'recesso' ? 'bg-blue-100 text-blue-800' :
-                            'bg-purple-100 text-purple-800'
-                          }`}>
-                            {bloq.tipo}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 font-medium">{bloq.motivo}</td>
-                        <td className="py-3.5 px-4 font-mono text-slate-500">
-                          {bloq.dataInicio} a {bloq.dataFim}
-                        </td>
-                        <td className="py-3.5 px-4 text-right">
-                          <button
-                            onClick={() => removerBloqueioAgenda(bloq.id)}
-                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
-                            title="Remover Bloqueio"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
+              {filtroFunil !== 'todos' && (
+                <Button variant="ghost" size="xs" onClick={() => setFiltroFunil('todos')}>
+                  Limpar filtro
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="p-0">
+              {alunosFiltradosFunil.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState title="Nenhum empreendedor nesta etapa" description="Selecione outro estágio do funil para visualizar registros." />
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-subtle/60 text-foreground-muted border-b border-border-subtle">
+                      <tr>
+                        <th className="py-2.5 px-4">Empreendedor</th>
+                        <th className="py-2.5 px-4">Trilha</th>
+                        <th className="py-2.5 px-4">Status Programa</th>
+                        <th className="py-2.5 px-4">Encontros</th>
+                        <th className="py-2.5 px-4">Faltas</th>
+                        <th className="py-2.5 px-4">Status MEI</th>
                       </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle tabular-nums">
+                      {alunosFiltradosFunil.map((a) => (
+                        <tr key={a.id} className="hover:bg-subtle/40">
+                          <td className="py-3 px-4 max-w-[220px]">
+                            <div className="font-medium text-foreground truncate">{a.nome}</div>
+                            <div className="text-[11px] text-foreground-muted truncate">{a.negocio}</div>
+                          </td>
+                          <td className="py-3 px-4 text-foreground-secondary whitespace-nowrap">
+                            {a.trilha || 'A definir'}
+                          </td>
+                          <td className="py-3 px-4">
+                            <Badge variant={a.statusPrograma === 'Desligado' ? 'danger' : a.statusPrograma === 'Concluído' ? 'success' : 'neutral'}>
+                              {a.statusPrograma}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 font-medium text-foreground">{a.encontrosRealizados}/6</td>
+                          <td className="py-3 px-4">
+                            <Badge variant={a.totalFaltas >= 2 ? 'danger' : a.totalFaltas === 1 ? 'warning' : 'neutral'}>
+                              {a.totalFaltas}/2
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 min-w-[200px]">
+                            <Select
+                              value={a.statusMei}
+                              onChange={(e) => atualizarStatusMei(a.id, e.target.value as StatusMEI)}
+                              className="h-8 text-xs"
+                            >
+                              <option value="Informal / Sem CNPJ">Informal / Sem CNPJ</option>
+                              <option value="Em Análise / Documentação">Em Análise / Documentação</option>
+                              <option value="MEI Aberto e Ativo">MEI Aberto e Ativo</option>
+                              <option value="Desistência / Sem Interesse">Desistência / Sem Interesse</option>
+                            </Select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ABA 3: ABERTURA & BLOQUEIOS */}
+      {activeTab === 'calendario_abertura' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <Card className="lg:col-span-5">
+            <CardHeader>
+              <div>
+                <CardTitle>Janela de Abertura Trimestral</CardTitle>
+                <CardDescription>Controle o limite de datas liberadas para novos agendamentos.</CardDescription>
+              </div>
+              <Unlock className="w-4 h-4 text-success-dot" strokeWidth={1.75} />
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="p-3.5 rounded-card bg-subtle/50 border border-border-subtle">
+                <div className="text-[11px] text-foreground-muted">Grade aberta atualmente até</div>
+                <div className="text-sm font-semibold text-foreground mt-1">{gradeAbertaAte}</div>
+              </div>
+              <p className="text-xs text-foreground-secondary leading-relaxed">
+                Ao liberar o próximo trimestre, a Recepção (Max) e as Consultoras passam a visualizar e alocar blocos de 6 sessões na nova janela.
+              </p>
+              <Button variant="primary" size="sm" className="w-full" onClick={handleAbrirProximoPeriodo}>
+                Liberar Próximo Trimestre
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-7">
+            <CardHeader>
+              <div>
+                <CardTitle>Bloqueios de Agenda &amp; Recessos</CardTitle>
+                <CardDescription>Impede automaticamente agendamentos em datas indisponíveis.</CardDescription>
+              </div>
+              <Button variant="primary" size="sm" onClick={() => setModalNovoBloqueio(true)}>
+                <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                Novo Bloqueio
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {bloqueios.length === 0 ? (
+                <EmptyState
+                  icon={<Lock className="w-5 h-5" strokeWidth={1.75} />}
+                  title="Nenhum bloqueio cadastrado"
+                  description="Todas as datas da janela atual estão liberadas para agendamento."
+                />
+              ) : (
+                <div className="divide-y divide-border-subtle border border-border-subtle rounded-card overflow-hidden">
+                  {bloqueios.map((b) => {
+                    const cons = consultores.find((c) => c.id === b.consultorId);
+                    return (
+                      <div key={b.id} className="p-3.5 flex items-center justify-between gap-3 bg-surface hover:bg-subtle/40">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Badge variant="warning">{formatarTipoBloqueio(b.tipo)}</Badge>
+                            <span className="text-xs font-semibold text-foreground truncate">{b.motivo}</span>
+                          </div>
+                          <div className="text-[11px] text-foreground-muted mt-1 tabular-nums">
+                            {b.dataInicio.split('-').reverse().join('/')} até {b.dataFim.split('-').reverse().join('/')} ·{' '}
+                            {b.consultorId === 'todos' || !b.consultorId ? 'Unidade Geral (SAJ)' : cons?.nome || b.consultorId}
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removerBloqueioAgenda(b.id)}
+                          title="Remover bloqueio"
+                          className="hover:text-danger-text hover:bg-danger-bg shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                        </Button>
+                      </div>
                     );
                   })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ABA 4: FILA ANTI-LIMBO */}
+      {activeTab === 'anti_limbo' && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Fila Anti-Limbo — Follow-up 30 e 60 dias</CardTitle>
+              <CardDescription>
+                Empreendedores que concluíram o ciclo de 6 encontros e aguardam monitoramento pós-trilha.
+              </CardDescription>
+            </div>
+            <Badge variant="accent" className="tabular-nums">{filaAntiLimbo.length} concluintes</Badge>
+          </CardHeader>
+          <CardContent className="p-0">
+            {filaAntiLimbo.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  title="Fila anti-limbo vazia"
+                  description="Assim que um empreendedor concluir o 6º encontro, ele aparecerá aqui para acompanhamento de 30 e 60 dias."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-subtle/60 text-foreground-muted border-b border-border-subtle">
+                    <tr>
+                      <th className="py-2.5 px-4">Empreendedor</th>
+                      <th className="py-2.5 px-4">Conclusão</th>
+                      <th className="py-2.5 px-4">Follow-up 30d</th>
+                      <th className="py-2.5 px-4">Follow-up 60d</th>
+                      <th className="py-2.5 px-4">Status MEI</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle tabular-nums">
+                    {filaAntiLimbo.map((a) => (
+                      <tr key={a.id} className="hover:bg-subtle/40">
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-foreground">{a.nome}</div>
+                          <div className="text-[11px] text-foreground-muted">{a.negocio}</div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-foreground-secondary">{a.dataConclusao || '—'}</td>
+                        <td className="py-3 px-4 font-mono text-foreground-secondary">{a.dataFollowUp30d || '—'}</td>
+                        <td className="py-3 px-4 font-mono text-foreground-secondary">{a.dataFollowUp60d || '—'}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant={a.statusMei === 'MEI Aberto e Ativo' ? 'success' : 'neutral'}>{a.statusMei}</Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* MODAL NOVO BLOQUEIO */}
+      <Dialog
+        open={modalNovoBloqueio}
+        onOpenChange={setModalNovoBloqueio}
+        title="Novo Bloqueio de Agenda"
+        description="Defina um período indisponível para a unidade ou para uma consultora específica."
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setModalNovoBloqueio(false)}>Cancelar</Button>
+            <Button variant="primary" size="sm" type="submit" form="form-bloqueio">Salvar Bloqueio</Button>
+          </>
+        }
+      >
+        <form id="form-bloqueio" onSubmit={handleCriarBloqueio} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="bloq-cons">Escopo / Consultora</Label>
+              <Select id="bloq-cons" value={bloqConsultorId} onChange={(e) => setBloqConsultorId(e.target.value)}>
+                <option value="todos">Toda a Unidade SAJ</option>
+                {consultores.map((c) => (
+                  <option key={c.id} value={c.id}>{c.nome}</option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="bloq-tipo">Tipo de Bloqueio</Label>
+              <Select id="bloq-tipo" value={bloqTipo} onChange={(e) => setBloqTipo(e.target.value as any)}>
+                <option value="ferias">Férias</option>
+                <option value="licenca">Licença</option>
+                <option value="feriado">Feriado</option>
+                <option value="recesso">Recesso Institucional</option>
+                <option value="manutencao">Manutenção de Sala</option>
+              </Select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="bloq-ini">Data Inicial</Label>
+              <Input id="bloq-ini" type="date" value={bloqDataInicio} onChange={(e) => setBloqDataInicio(e.target.value)} required />
+            </div>
+            <div>
+              <Label htmlFor="bloq-fim">Data Final</Label>
+              <Input id="bloq-fim" type="date" min={bloqDataInicio} value={bloqDataFim} onChange={(e) => setBloqDataFim(e.target.value)} required />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="bloq-motivo">Motivo / Justificativa</Label>
+            <Input id="bloq-motivo" value={bloqMotivo} onChange={(e) => setBloqMotivo(e.target.value)} placeholder="Ex.: Recesso de São João" required />
+          </div>
+        </form>
+      </Dialog>
+
+      {/* MODAL ESTRATIFICAÇÃO */}
+      <Dialog
+        open={modalEstrat.aberta}
+        onOpenChange={(open) => setModalEstrat((prev) => ({ ...prev, aberta: open }))}
+        title={modalEstrat.titulo}
+        description={modalEstrat.subtitulo}
+        maxWidth="xl"
+        footer={
+          <Button variant="outline" size="sm" onClick={() => setModalEstrat((prev) => ({ ...prev, aberta: false }))}>
+            Fechar
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" strokeWidth={1.75} />
+            <Input value={buscaEstrat} onChange={(e) => setBuscaEstrat(e.target.value)} placeholder="Filtrar por empreendedor ou negócio..." className="pl-8 h-8" />
+          </div>
+          <div className="divide-y divide-border-subtle border border-border-subtle rounded-card overflow-hidden">
+            {alunosEstrat.length === 0 ? (
+              <div className="p-6 text-center text-xs text-foreground-muted">Nenhum registro encontrado.</div>
+            ) : (
+              alunosEstrat.map((a) => (
+                <div key={a.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-surface hover:bg-subtle/40 tabular-nums">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground truncate">{a.nome}</div>
+                    <div className="text-[11px] text-foreground-muted truncate">
+                      {a.negocio} · Encontros: {a.encontrosRealizados}/6 · Faltas: {a.totalFaltas}/2
+                    </div>
+                  </div>
+                  <Badge variant={a.statusPrograma === 'Desligado' ? 'danger' : a.statusMei === 'MEI Aberto e Ativo' ? 'success' : 'neutral'}>
+                    {modalEstrat.tipo === 'conversao_mei' ? a.statusMei : a.statusPrograma}
+                  </Badge>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Dialog>
+
+      {/* MODAL IMPRESSÃO A4 (ABNT) */}
+      <Dialog
+        open={showModalImpressaoABNT}
+        onOpenChange={setShowModalImpressaoABNT}
+        title="Relatório Executivo A4 (Padrão ABNT)"
+        description="Pré-visualização oficial para impressão ou salvamento em PDF."
+        maxWidth="2xl"
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setShowModalImpressaoABNT(false)}>Fechar</Button>
+            <Button variant="primary" size="sm" onClick={() => window.print()}>
+              <Printer className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Imprimir / Salvar PDF
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs leading-relaxed text-foreground">
+          <div className="pb-3 border-b border-border-subtle text-center">
+            <div className="text-[11px] uppercase tracking-wider text-foreground-muted font-semibold">
+              SENAC BAHIA · UNIDADE SANTO ANTÔNIO DE JESUS (SAJ)
+            </div>
+            <h4 className="text-base font-semibold mt-1">Relatório Consolidado — Programa Co.Nexo</h4>
+            <p className="text-[11px] text-foreground-muted mt-0.5 tabular-nums">
+              Emitido em {new Date().toLocaleDateString('pt-BR')} · Responsável: Régis Santos
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+            <div className="p-3 rounded-control border border-border-subtle bg-subtle/40">
+              <div className="text-[10px] text-foreground-muted">Assiduidade</div>
+              <div className="text-base font-semibold">{taxaAssiduidade}%</div>
+            </div>
+            <div className="p-3 rounded-control border border-border-subtle bg-subtle/40">
+              <div className="text-[10px] text-foreground-muted">Conversão MEI</div>
+              <div className="text-base font-semibold">{taxaConversaoMei}%</div>
+            </div>
+            <div className="p-3 rounded-control border border-border-subtle bg-subtle/40">
+              <div className="text-[10px] text-foreground-muted">Horas Executadas</div>
+              <div className="text-base font-semibold">{totalHorasExecutadas}h</div>
+            </div>
+            <div className="p-3 rounded-control border border-border-subtle bg-subtle/40">
+              <div className="text-[10px] text-foreground-muted">Retenção</div>
+              <div className="text-base font-semibold">{taxaRetencao}%</div>
+            </div>
+          </div>
+
+          <div className="border border-border-subtle rounded-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px] tabular-nums">
+                <thead className="bg-subtle/60 border-b border-border-subtle text-foreground-muted">
+                  <tr>
+                    <th className="py-2 px-3">Empreendedor</th>
+                    <th className="py-2 px-3">Negócio</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3">MEI</th>
+                    <th className="py-2 px-3 text-right">Encontros</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {alunos.map((a) => (
+                    <tr key={a.id}>
+                      <td className="py-1.5 px-3 font-medium whitespace-nowrap">{a.nome}</td>
+                      <td className="py-1.5 px-3 text-foreground-secondary whitespace-nowrap">{a.negocio}</td>
+                      <td className="py-1.5 px-3 whitespace-nowrap">{a.statusPrograma}</td>
+                      <td className="py-1.5 px-3 whitespace-nowrap">{a.statusMei}</td>
+                      <td className="py-1.5 px-3 text-right whitespace-nowrap">{a.encontrosRealizados}/6</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           </div>
         </div>
-      )}
-
-      {/* ABA 3: FUNIL DO PROGRAMA */}
-      {activeTab === 'funil' && (
-        <div className="bg-white dark:bg-[#161B22] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
-          <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h3 className="font-bold text-slate-900 dark:text-white text-base font-['Montserrat']">
-              Funil de Evolução dos Participantes
-            </h3>
-            <p className="text-xs text-slate-500">
-              Acompanhamento de etapas: da triagem inicial à formalização MEI.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
-            <div className="bg-slate-50 dark:bg-[#1E252E] p-3.5 rounded-xl border border-slate-200 text-center">
-              <div className="text-xs font-semibold text-slate-500">1. Triagem & Inscrição</div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-['Montserrat']">{contagemFunil.inscritos}</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Diagnóstico inicial</div>
-            </div>
-
-            <div className="bg-amber-50/70 dark:bg-amber-950/30 p-3.5 rounded-xl border border-amber-200 text-center">
-              <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">2. Em Mentoria</div>
-              <div className="text-2xl font-bold text-amber-900 dark:text-amber-200 mt-1 font-['Montserrat']">{contagemFunil.emTrilha}</div>
-              <div className="text-[10px] text-amber-700 mt-0.5">Trilha quinzenal</div>
-            </div>
-
-            <div className="bg-blue-50/70 dark:bg-blue-950/30 p-3.5 rounded-xl border border-blue-200 text-center">
-              <div className="text-xs font-semibold text-blue-800 dark:text-blue-300">3. Concluído (E6)</div>
-              <div className="text-2xl font-bold text-blue-900 dark:text-blue-200 mt-1 font-['Montserrat']">{contagemFunil.concluidos}</div>
-              <div className="text-[10px] text-blue-700 mt-0.5">6 sessões cumpridas</div>
-            </div>
-
-            <div className="bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 rounded-xl border border-emerald-200 text-center">
-              <div className="text-xs font-semibold text-emerald-800 dark:text-[#A1D900]">4. MEI Formalizado</div>
-              <div className="text-2xl font-bold text-emerald-900 dark:text-white mt-1 font-['Montserrat']">{contagemFunil.meiAberto}</div>
-              <div className="text-[10px] text-emerald-700 mt-0.5">CNPJ ativo</div>
-            </div>
-
-            <div className="bg-rose-50/70 dark:bg-rose-950/30 p-3.5 rounded-xl border border-rose-200 text-center col-span-2 sm:col-span-1">
-              <div className="text-xs font-semibold text-rose-800 dark:text-rose-300">5. Desligados</div>
-              <div className="text-2xl font-bold text-rose-900 dark:text-rose-200 mt-1 font-['Montserrat']">{contagemFunil.desligados}</div>
-              <div className="text-[10px] text-rose-700 mt-0.5">Limite de faltas</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ABA 4: RADAR DE RISCO & FILA ANTI-LIMBO */}
-      {activeTab === 'anti_limbo' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Radar de Passivos (>15 dias) e Risco */}
-          <div className="bg-white dark:bg-[#161B22] rounded-2xl border border-amber-200 dark:border-amber-900/60 p-6 shadow-xs space-y-3">
-            <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <Clock className="w-5 h-5 text-amber-600" />
-                <h3 className="font-bold text-slate-900 dark:text-white text-base font-['Montserrat']">
-                  Alunos Passivos (&gt;15 dias)
-                </h3>
-              </div>
-              <span className="text-xs font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
-                {alunosPassivos.length} no limbo
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-500">
-              Participantes sem agendamento futuro que correm risco de evasão se não forem contatados por Max.
-            </p>
-
-            <div className="space-y-2 pt-1">
-              {alunosPassivos.map(aluno => (
-                <div key={aluno.id} className="p-3 bg-slate-50 dark:bg-[#1E252E] rounded-xl border border-slate-200 dark:border-slate-800 flex justify-between items-center text-xs">
-                  <div>
-                    <div className="font-bold text-slate-900 dark:text-white">{aluno.nome} ({aluno.negocio})</div>
-                    <div className="text-slate-500 mt-0.5">WhatsApp: {aluno.whatsapp} • {aluno.statusPrograma}</div>
-                  </div>
-                  <span className="bg-amber-100 text-amber-800 font-semibold px-2.5 py-1 rounded-md text-[11px]">
-                    Necessita Resgate
-                  </span>
-                </div>
-              ))}
-              {alunosPassivos.length === 0 && (
-                <div className="text-xs text-slate-400 py-4 text-center">Nenhum aluno em estado passivo no momento!</div>
-              )}
-            </div>
-          </div>
-
-          {/* Fila Anti-Limbo (Follow-up 30 e 60 dias) */}
-          <div className="bg-white dark:bg-[#161B22] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
-            <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-slate-900 dark:text-white text-base font-['Montserrat']">
-                  Follow-up 30/60 dias (Pós-Trilha)
-                </h3>
-              </div>
-              <span className="text-xs font-bold text-[#004B8D] dark:text-[#A1D900] bg-blue-100 dark:bg-blue-950 px-2.5 py-0.5 rounded-full">
-                {filaAntiLimbo.length} concluintes
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-500">
-              Acompanhamento de formalização MEI e saúde do negócio após os 6 encontros.
-            </p>
-
-            <div className="space-y-2 pt-1">
-              {filaAntiLimbo.map(aluno => (
-                <div key={aluno.id} className="p-3 bg-slate-50 dark:bg-[#1E252E] rounded-xl border border-slate-200 dark:border-slate-800 flex justify-between items-center text-xs">
-                  <div>
-                    <div className="font-bold text-slate-900 dark:text-white">{aluno.nome}</div>
-                    <div className="text-slate-500">Status: <strong>{aluno.statusMei}</strong></div>
-                  </div>
-
-                  {aluno.statusMei !== 'MEI Aberto e Ativo' ? (
-                    <button
-                      onClick={() => atualizarStatusMei(aluno.id, 'MEI Aberto e Ativo')}
-                      className="px-3 py-1 rounded-lg bg-[#A1D900] text-slate-900 font-bold text-xs cursor-pointer shadow-xs"
-                    >
-                      Formalizou MEI
-                    </button>
-                  ) : (
-                    <span className="text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-                      MEI Ativo
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL NOVO BLOQUEIO DE AGENDA */}
-      {modalNovoBloqueio && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#161B22] rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-3.5">
-            <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2">
-              <h3 className="font-bold text-slate-900 dark:text-white text-base font-['Montserrat'] flex items-center gap-2">
-                <Lock className="w-5 h-5 text-amber-600" />
-                Cadastrar Bloqueio de Agenda
-              </h3>
-              <button onClick={() => setModalNovoBloqueio(false)} className="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
-            </div>
-
-            <form onSubmit={handleCriarBloqueio} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Consultora</label>
-                <select
-                  value={bloqConsultorId}
-                  onChange={(e) => setBloqConsultorId(e.target.value)}
-                  className="w-full p-2 bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-slate-700 rounded-xl"
-                >
-                  <option value="c_aline">Aline Silva (Manhã / Tarde)</option>
-                  <option value="c_laiza">Laiza (Noite)</option>
-                  <option value="todos">Todas as Consultoras (Recesso Institucional)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Tipo de Bloqueio</label>
-                <select
-                  value={bloqTipo}
-                  onChange={(e) => setBloqTipo(e.target.value as any)}
-                  className="w-full p-2 bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-slate-700 rounded-xl"
-                >
-                  <option value="ferias">Férias</option>
-                  <option value="recesso">Recesso Institucional</option>
-                  <option value="licenca">Licença / Afastamento</option>
-                  <option value="feriado">Feriado Municipal / Estadual</option>
-                  <option value="manutencao">Capacitação / Reunião Pedagógica</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Motivo / Descrição</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Férias regulamentares 2º semestre"
-                  value={bloqMotivo}
-                  onChange={(e) => setBloqMotivo(e.target.value)}
-                  className="w-full p-2 bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-slate-700 rounded-xl"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Data Início</label>
-                  <input
-                    type="date"
-                    required
-                    value={bloqDataInicio}
-                    onChange={(e) => setBloqDataInicio(e.target.value)}
-                    className="w-full p-2 bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-slate-700 rounded-xl font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Data Fim</label>
-                  <input
-                    type="date"
-                    required
-                    value={bloqDataFim}
-                    onChange={(e) => setBloqDataFim(e.target.value)}
-                    className="w-full p-2 bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-slate-700 rounded-xl font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalNovoBloqueio(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold cursor-pointer"
-                >
-                  Confirmar Bloqueio
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </Dialog>
     </div>
   );
 };

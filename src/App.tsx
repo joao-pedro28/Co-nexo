@@ -2,77 +2,139 @@ import React from 'react';
 import { useApp } from './context/AppContext';
 import { Sidebar } from './components/Sidebar';
 import { Toast } from './components/Toast';
+import { Badge, Button, ErrorBoundary, TooltipProvider } from './components/ui';
 import { LoginView } from './views/LoginView';
 import { SuperAdminView } from './views/SuperAdminView';
 import { MaxView } from './views/MaxView';
 import { AlineView } from './views/AlineView';
 import { ArthurView } from './views/ArthurView';
 import { RegisView } from './views/RegisView';
+import { Menu, Sun, Moon, LogOut } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const { 
-    role, 
-    isSidebarCollapsed 
+  const {
+    role, logout,
+    theme, toggleTheme,
+    toggleMobileMenu
   } = useApp();
 
-  // Primeira tela de acesso: Tela de Login e Escolha de Perfil
   if (!role) {
     return (
-      <>
-        <LoginView />
-        <Toast />
-      </>
+      <TooltipProvider>
+        <ErrorBoundary>
+          <LoginView />
+          <Toast />
+        </ErrorBoundary>
+      </TooltipProvider>
     );
   }
 
+  const profileLabels: Record<string, string> = {
+    superadmin: 'Super Admin',
+    regis: 'Régis · Gestão',
+    max: 'Max · Recepção',
+    aline: 'Aline Silva',
+    laize: 'Laize Oliveira',
+    arthur: 'Arthur Santana',
+  };
+
   return (
-    <div className="min-h-screen bg-[#F9F9F9] dark:bg-[#0D1117] text-[#1A1A1A] dark:text-slate-100 font-['Inter'] transition-colors duration-200">
-      {/* Barra de Navegação Padrão: Lateral Retrátil à Esquerda */}
-      <Sidebar />
+    <TooltipProvider>
+      <div className="min-h-screen bg-canvas text-foreground flex">
+        <Sidebar />
 
-      {/* Conteúdo Principal com espaço para a barra recolhida */}
-      <div className="ml-20 flex flex-col min-h-screen">
-        {/* Barra Superior Discreta de Identificação Institucional */}
-        <header className="sticky top-0 z-30 bg-white/80 dark:bg-[#161B22]/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-6 py-2.5 flex justify-between items-center text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-[#004B8D] dark:text-[#A1D900] tracking-wide font-['Montserrat']">
-              SENAC BAHIA • SANTO ANTÔNIO DE JESUS (SAJ)
-            </span>
-            <span className="text-slate-300 dark:text-slate-700">•</span>
-            <span className="text-slate-500 dark:text-slate-400 hidden sm:inline">
-              Co.Nexo — Gestão Integrada de Mentorias & Governança Acadêmica
-            </span>
-          </div>
-        </header>
+        <div className="md:pl-16 flex flex-col min-h-screen w-full min-w-0">
+          {/* Topbar discreta estilo Linear/Vercel */}
+          <header className="sticky top-0 z-30 h-14 bg-surface/90 backdrop-blur-sm border-b border-border-subtle px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={toggleMobileMenu}
+                className="md:hidden shrink-0"
+                aria-label="Abrir menu lateral"
+              >
+                <Menu className="w-4 h-4" strokeWidth={1.75} />
+              </Button>
 
-        {/* Área de Visualização do Perfil Selecionado */}
-        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto">
-          {role === 'superadmin' && <SuperAdminView />}
-          {role === 'regis' && <RegisView />}
-          {role === 'max' && <MaxView />}
-          {role === 'aline' && <AlineView />}
-          {role === 'arthur' && <ArthurView />}
-        </main>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-extrabold text-sm font-brand tracking-tight shrink-0">
+                  <span className="text-brand-lime">co.</span>
+                  <span className="text-brand-navy">nexo</span>
+                </span>
+                <span className="text-border-strong hidden sm:inline">/</span>
+                <span className="text-xs font-medium text-foreground-secondary hidden sm:inline truncate">
+                  SENAC SAJ
+                </span>
+                <span className="text-xs text-foreground-muted hidden lg:inline truncate">
+                  — Gestão Integrada de Mentorias
+                </span>
+              </div>
+            </div>
 
-        <Toast />
+            <div className="flex items-center gap-2 shrink-0">
+              <Badge variant={role === 'superadmin' || role === 'regis' ? 'accent' : 'neutral'}>
+                {profileLabels[role] || role}
+              </Badge>
 
-        {/* Rodapé Minimalista com Identidade Institucional SAJ */}
-        <footer className="border-t border-slate-200 dark:border-slate-800 py-4 px-6 text-xs text-slate-500 dark:text-slate-400">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-[#004B8D] dark:text-white font-['Montserrat']">
-                <span className="text-[#A1D900]">co.</span>nexo
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleTheme}
+                title={theme === 'dark' ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
+                aria-label="Alternar tema"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4" strokeWidth={1.75} />
+                ) : (
+                  <Moon className="w-4 h-4" strokeWidth={1.75} />
+                )}
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={logout}
+                title="Sair / Trocar Perfil"
+                aria-label="Sair"
+                className="hover:text-danger-text hover:bg-danger-bg"
+              >
+                <LogOut className="w-4 h-4" strokeWidth={1.75} />
+              </Button>
+            </div>
+          </header>
+
+          {/* Área principal */}
+          <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto min-w-0">
+            <ErrorBoundary>
+              {role === 'superadmin' && <SuperAdminView />}
+              {role === 'regis' && <RegisView />}
+              {role === 'max' && <MaxView />}
+              {(role === 'aline' || role === 'laize') && <AlineView />}
+              {role === 'arthur' && <ArthurView />}
+            </ErrorBoundary>
+          </main>
+
+          <Toast />
+
+          {/* Rodapé minimalista */}
+          <footer className="border-t border-border-subtle py-3.5 px-4 sm:px-6 text-xs text-foreground-muted">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2 text-center sm:text-left">
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold font-brand text-brand-navy">
+                  <span className="text-brand-lime">co.</span>nexo
+                </span>
+                <span>·</span>
+                <span className="text-foreground-secondary">SENAC Bahia · Santo Antônio de Jesus (SAJ)</span>
+              </div>
+              <span className="text-[11px]">
+                Sistema de Governança Acadêmica e Mentorias de Negócios
               </span>
-              <span>—</span>
-              <span className="font-medium text-slate-700 dark:text-slate-300">SENAC Bahia • Santo Antônio de Jesus (SAJ)</span>
             </div>
-            <div className="text-[11px] text-slate-400 dark:text-slate-500">
-              Sistema de Governança Acadêmica e Mentorias de Negócios
-            </div>
-          </div>
-        </footer>
+          </footer>
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 };
 
