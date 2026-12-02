@@ -201,10 +201,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     else if (role === 'arthur') setActiveTab('proximo');
   }, [role]);
 
-  // Inicialização de dados
+  // Inicialização de dados (com normalização de nomes legados de trilhas salvos no localStorage)
   const [alunos, setAlunos] = useState<Aluno[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_alunos`);
-    return saved ? JSON.parse(saved) : INITIAL_ALUNOS;
+    if (!saved) return INITIAL_ALUNOS;
+    const parsed: Aluno[] = JSON.parse(saved);
+    return parsed.map((a) => {
+      const t = a.trilha as string | undefined;
+      if (t === 'Trilha 1 (Ideação)') {
+        return { ...a, trilha: 'Trilha 1: Estruturando o Plano do Negócio' as Trilha };
+      }
+      if (t === 'Trilha 2 (Operação)' || t === 'Trilha 3 (Tração)') {
+        return { ...a, trilha: 'Trilha 2: Empreendendo um Pequeno Negócio' as Trilha };
+      }
+      return a;
+    });
   });
 
   const [consultores] = useState<Consultor[]>(INITIAL_CONSULTORES);

@@ -86,22 +86,19 @@ export const RegisView: React.FC = () => {
   const filaAntiLimbo = alunos.filter((a) => a.statusPrograma === 'Concluído' || a.statusPrograma === 'MEI Formalizado' || a.dataFollowUp30d);
 
   // Classificação mutuamente exclusiva de Trilhas (sem dupla contagem)
-  const getTrilhaGrupo = (a: typeof alunos[number]): 'ideacao' | 'operacao' | 'tracao' | null => {
-    if (a.trilha === 'Trilha 1 (Ideação)') return 'ideacao';
-    if (a.trilha === 'Trilha 2 (Operação)') return 'operacao';
-    if (a.trilha === 'Trilha 3 (Tração)') return 'tracao';
+  const getTrilhaGrupo = (a: typeof alunos[number]): 'trilha1' | 'trilha2' | null => {
+    if (a.trilha === 'Trilha 1: Estruturando o Plano do Negócio') return 'trilha1';
+    if (a.trilha === 'Trilha 2: Empreendendo um Pequeno Negócio') return 'trilha2';
     if (!a.trilha) {
-      if (a.statusPrograma.includes('1')) return 'ideacao';
-      if (a.statusPrograma.includes('2') || a.statusPrograma.includes('3')) return 'operacao';
-      if (a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')) return 'tracao';
+      if (a.statusPrograma.includes('1') || a.statusPrograma.includes('2') || a.statusPrograma.includes('3')) return 'trilha1';
+      if (a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')) return 'trilha2';
     }
     return null;
   };
 
   const estratTrilha = {
-    ideacao: alunos.filter((a) => getTrilhaGrupo(a) === 'ideacao').length,
-    operacao: alunos.filter((a) => getTrilhaGrupo(a) === 'operacao').length,
-    tracao: alunos.filter((a) => getTrilhaGrupo(a) === 'tracao').length,
+    trilha1: alunos.filter((a) => getTrilhaGrupo(a) === 'trilha1').length,
+    trilha2: alunos.filter((a) => getTrilhaGrupo(a) === 'trilha2').length,
   };
 
   const formatarDataBR = (iso?: string): string => {
@@ -337,9 +334,8 @@ export const RegisView: React.FC = () => {
             <CardContent className="space-y-5">
               <div className="space-y-3 text-xs tabular-nums">
                 {[
-                  { label: 'Trilha 1 · Ideação', count: estratTrilha.ideacao },
-                  { label: 'Trilha 2 · Operação', count: estratTrilha.operacao },
-                  { label: 'Trilha 3 · Tração', count: estratTrilha.tracao },
+                  { label: 'Trilha 1: Estruturando o Plano do Negócio', count: estratTrilha.trilha1 },
+                  { label: 'Trilha 2: Empreendendo um Pequeno Negócio', count: estratTrilha.trilha2 },
                 ].map((tr) => {
                   const pct = Math.round((tr.count / totalBase) * 100);
                   return (

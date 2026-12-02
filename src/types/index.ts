@@ -1,9 +1,8 @@
 export type Role = 'superadmin' | 'regis' | 'max' | 'aline' | 'laize' | 'arthur' | null;
 
 export type Trilha = 
-  | 'Trilha 1 (Ideação)'
-  | 'Trilha 2 (Operação)'
-  | 'Trilha 3 (Tração)';
+  | 'Trilha 1: Estruturando o Plano do Negócio'
+  | 'Trilha 2: Empreendendo um Pequeno Negócio';
 
 export type StatusSincronizacaoSIG = 
   | 'pendente_abertura'

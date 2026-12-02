@@ -59,22 +59,19 @@ export const SuperAdminView: React.FC = () => {
   const pendenciasSIG = alunos.filter((a) => a.statusSincronizacaoSIG !== 'sincronizado').length;
 
   // Classificação mutuamente exclusiva de Trilhas (sem dupla contagem)
-  const getTrilhaGrupo = (a: typeof alunos[number]): 'ideacao' | 'operacao' | 'tracao' | null => {
-    if (a.trilha === 'Trilha 1 (Ideação)') return 'ideacao';
-    if (a.trilha === 'Trilha 2 (Operação)') return 'operacao';
-    if (a.trilha === 'Trilha 3 (Tração)') return 'tracao';
+  const getTrilhaGrupo = (a: typeof alunos[number]): 'trilha1' | 'trilha2' | null => {
+    if (a.trilha === 'Trilha 1: Estruturando o Plano do Negócio') return 'trilha1';
+    if (a.trilha === 'Trilha 2: Empreendendo um Pequeno Negócio') return 'trilha2';
     if (!a.trilha) {
-      if (a.statusPrograma.includes('1')) return 'ideacao';
-      if (a.statusPrograma.includes('2') || a.statusPrograma.includes('3')) return 'operacao';
-      if (a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')) return 'tracao';
+      if (a.statusPrograma.includes('1') || a.statusPrograma.includes('2') || a.statusPrograma.includes('3')) return 'trilha1';
+      if (a.statusPrograma.includes('4') || a.statusPrograma.includes('5') || a.statusPrograma.includes('6')) return 'trilha2';
     }
     return null;
   };
 
   const estratTrilha = {
-    ideacao: alunos.filter((a) => getTrilhaGrupo(a) === 'ideacao').length,
-    operacao: alunos.filter((a) => getTrilhaGrupo(a) === 'operacao').length,
-    tracao: alunos.filter((a) => getTrilhaGrupo(a) === 'tracao').length,
+    trilha1: alunos.filter((a) => getTrilhaGrupo(a) === 'trilha1').length,
+    trilha2: alunos.filter((a) => getTrilhaGrupo(a) === 'trilha2').length,
   };
 
   const estratMei = {
@@ -334,9 +331,8 @@ export const SuperAdminView: React.FC = () => {
           </div>
           <div className="space-y-2 text-xs tabular-nums">
             {[
-              { label: 'Trilha 1 · Ideação', val: estratTrilha.ideacao },
-              { label: 'Trilha 2 · Operação', val: estratTrilha.operacao },
-              { label: 'Trilha 3 · Tração', val: estratTrilha.tracao },
+              { label: 'Trilha 1: Estruturando o Plano do Negócio', val: estratTrilha.trilha1 },
+              { label: 'Trilha 2: Empreendendo um Pequeno Negócio', val: estratTrilha.trilha2 },
             ].map((row) => (
               <div key={row.label} className="space-y-1">
                 <div className="flex justify-between text-foreground-secondary">
@@ -770,9 +766,8 @@ export const SuperAdminView: React.FC = () => {
               {(modalEstrat.tipo === 'trilha'
                 ? [
                     { id: 'todos', label: 'Todas' },
-                    { id: 'ideacao', label: `Ideação (${estratTrilha.ideacao})` },
-                    { id: 'operacao', label: `Operação (${estratTrilha.operacao})` },
-                    { id: 'tracao', label: `Tração (${estratTrilha.tracao})` },
+                    { id: 'trilha1', label: `Trilha 1: Plano do Negócio (${estratTrilha.trilha1})` },
+                    { id: 'trilha2', label: `Trilha 2: Pequeno Negócio (${estratTrilha.trilha2})` },
                   ]
                 : modalEstrat.tipo === 'mei'
                 ? [

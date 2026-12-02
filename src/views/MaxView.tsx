@@ -48,29 +48,21 @@ interface SessaoCustom {
 }
 
 const TEMAS_TRILHA: Record<Trilha, string[]> = {
-  'Trilha 1 (Ideação)': [
+  'Trilha 1: Estruturando o Plano do Negócio': [
     'Encontro 1: Diagnóstico e Validação da Ideia',
     'Encontro 2: Definição do Público e Proposta de Valor',
-    'Encontro 3: Criação do MVP e Primeiros Feedbacks',
+    'Encontro 3: Estruturação do Plano do Negócio e MVP',
     'Encontro 4: Custos Básicos e Formação de Preço',
     'Encontro 5: Planejamento para Formalização Futura',
-    'Encontro 6: Fechamento de Validação e Pitch Inicial',
+    'Encontro 6: Fechamento do Plano do Negócio e Pitch Inicial',
   ],
-  'Trilha 2 (Operação)': [
+  'Trilha 2: Empreendendo um Pequeno Negócio': [
     'Encontro 1: Diagnóstico Operacional e Gargalos',
     'Encontro 2: Padronização de Processos e Estoque',
     'Encontro 3: Estratégias de Vendas e Atendimento',
     'Encontro 4: Fluxo de Caixa e Controle Financeiro Diário',
     'Encontro 5: Formalização MEI e Obrigações Fiscais',
     'Encontro 6: Plano de Crescimento e Metas Trimestrais',
-  ],
-  'Trilha 3 (Tração)': [
-    'Encontro 1: Diagnóstico de Escala e Métricas Chave',
-    'Encontro 2: Canais Digitais e Parcerias Comerciais',
-    'Encontro 3: Posicionamento de Marca e Fidelização',
-    'Encontro 4: DRE Simplificado e Gestão de Margem',
-    'Encontro 5: Regularidade MEI, Emissão de NF e Crédito',
-    'Encontro 6: Avaliação de Impacto e Pós-Trilha Co.Nexo',
   ],
 };
 
@@ -80,7 +72,7 @@ const gerarSessoesIniciais = (
   hFim: string,
   consId: string,
   sala: string,
-  trilha: Trilha = 'Trilha 1 (Ideação)'
+  trilha: Trilha = 'Trilha 1: Estruturando o Plano do Negócio'
 ): SessaoCustom[] => {
   const lista: SessaoCustom[] = [];
   const d = new Date(dataBase + 'T12:00:00');
@@ -127,7 +119,7 @@ export const MaxView: React.FC = () => {
   // Modal Bloco de 6 Sessões
   const [showModalBloco6, setShowModalBloco6] = useState(false);
   const [blocoAlunoId, setBlocoAlunoId] = useState(alunos[0]?.id || '');
-  const [blocoTrilha, setBlocoTrilha] = useState<Trilha>('Trilha 1 (Ideação)');
+  const [blocoTrilha, setBlocoTrilha] = useState<Trilha>('Trilha 1: Estruturando o Plano do Negócio');
   const [blocoDataInicio, setBlocoDataInicio] = useState(() => new Date().toISOString().split('T')[0]);
   const [blocoHorarioInicio, setBlocoHorarioInicio] = useState('14:00');
   const [blocoHorarioFim, setBlocoHorarioFim] = useState('16:00');
@@ -947,9 +939,8 @@ export const MaxView: React.FC = () => {
                   recalcularSequenciaQuinzenal(t);
                 }}
               >
-                <option value="Trilha 1 (Ideação)">Trilha 1 (Ideação)</option>
-                <option value="Trilha 2 (Operação)">Trilha 2 (Operação)</option>
-                <option value="Trilha 3 (Tração)">Trilha 3 (Tração)</option>
+                <option value="Trilha 1: Estruturando o Plano do Negócio">Trilha 1: Estruturando o Plano do Negócio</option>
+                <option value="Trilha 2: Empreendendo um Pequeno Negócio">Trilha 2: Empreendendo um Pequeno Negócio</option>
               </Select>
             </div>
           </div>
