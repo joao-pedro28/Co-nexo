@@ -17,7 +17,7 @@ import {
   INITIAL_DIARIOS, INITIAL_DUVIDAS, INITIAL_MATERIAIS,
   INITIAL_USUARIOS, INITIAL_BLOQUEIOS, INITIAL_AUDITORIA 
 } from '../data/initialData';
-import { formatarTipoBloqueio } from '../lib/utils';
+import { formatarTipoBloqueio, formatarTipoSessao } from '../lib/utils';
 
 interface AppContextType {
   role: Role;
@@ -83,6 +83,7 @@ interface AppContextType {
 
   // Diário de Bordo & Diagnóstico
   salvarDiarioDeBordo: (entrada: Omit<EntradaDiarioDeBordo, 'id' | 'criadoEm'>) => void;
+  alternarStatusTarefaDiario: (diarioId: string, concluida: boolean) => void;
   anexarPdfDiagnostico: (alunoId: string, arquivo: { nome: string; url: string; dataUpload: string; tamanho?: string }) => void;
   
   // Dúvidas e Materiais
@@ -401,17 +402,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const atualizarTrilhaAluno = (alunoId: string, trilha: Trilha) => {
+    const alunoNome = alunos.find(a => a.id === alunoId)?.nome || alunoId;
     setAlunos(prev => prev.map(a => {
       if (a.id === alunoId) {
         return { ...a, trilha };
       }
       return a;
     }));
-    adicionarLogAuditoria('Trilha Atualizada', `Empreendedor ID ${alunoId} alocado na ${trilha}`);
+    adicionarLogAuditoria('Trilha Atualizada', `${alunoNome} alocado(a) na ${trilha}`);
     setAlertaGlobal(`Trilha atualizada para: ${trilha}`);
   };
 
-  // CADASTRO DE ALUNO
+  // CADASTRO DE ALUNO (COM CRIAÇÃO AUTOMÁTICA DE ACESSO AO PORTAL DO MENTORADO)
   const cadastrarAluno = (novo: Omit<Aluno, 'id' | 'totalFaltas' | 'totalReagendamentos' | 'totalCancelamentos' | 'dataCadastro' | 'encontrosRealizados'>): Aluno => {
     const id = `a_${Date.now()}`;
     const novoAluno: Aluno = {
@@ -427,7 +429,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setAlunos(prev => [novoAluno, ...prev]);
     setSelectedAlunoId(id);
-    adicionarLogAuditoria('Novo Aluno Cadastrado', `Aluno(a) ${novo.nome} (${novo.negocio}) cadastrado(a)`);
+
+    // Provisiona automaticamente conta de acesso ao Portal do Mentorado se o e-mail ainda não existir
+    const emailNorm = novo.email.trim().toLowerCase();
+    const jaTemUsuario = usuarios.some(u => u.email.toLowerCase() === emailNorm);
+    if (emailNorm && !jaTemUsuario) {
+      const novoUsuarioMentorado: UsuarioSistema = {
+        id: `u_al_${Date.now()}`,
+        nome: novo.nome,
+        email: emailNorm,
+        senha: 'conexo123',
+        role: 'arthur',
+        cargo: `Empreendedor Mentorado (${novo.negocio})`,
+        ativo: true,
+        ultimoAcesso: 'Nunca'
+      };
+      setUsuarios(prev => [...prev, novoUsuarioMentorado]);
+    }
+
+    adicionarLogAuditoria('Novo Aluno Cadastrado', `Aluno(a) ${novo.nome} (${novo.negocio}) cadastrado(a) com acesso ao Portal (${emailNorm})`);
     return novoAluno;
   };
 
@@ -539,23 +559,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setAgendamentos(prev => [...prev, novoAg]);
 
-    // Atualiza status do aluno se estava inscrito ou passivo
+    // Atualiza status do aluno mantendo pendência real de abertura no SIG até confirmação manual
     setAlunos(prev => prev.map(a => {
       if (a.id === dados.alunoId) {
         let novoStatus = a.statusPrograma;
-        if (a.statusPrograma === 'Inscrito') {
+        if (dados.tipo === 'mentoria_2h' && (
+          a.statusPrograma === 'Inscrito' ||
+          a.statusPrograma === 'Triagem Agendada' ||
+          a.statusPrograma === 'Triagem / Entrevista Agendada' ||
+          a.statusPrograma === 'Diagnóstico Agendado'
+        )) {
+          novoStatus = 'Em Trilha (Encontro 1)';
+        } else if (a.statusPrograma === 'Inscrito') {
           novoStatus = dados.tipo === 'triagem' ? 'Triagem Agendada' : 'Diagnóstico Agendado';
         }
         return { 
           ...a, 
-          statusPrograma: novoStatus,
-          statusSincronizacaoSIG: a.statusSincronizacaoSIG === 'pendente_abertura' ? 'sincronizado' : a.statusSincronizacaoSIG 
+          statusPrograma: novoStatus
         };
       }
       return a;
     }));
 
-    adicionarLogAuditoria('Sessão Agendada', `${dados.tipo} agendado para ${aluno.nome} em ${dados.data} às ${dados.horarioInicio}`);
+    adicionarLogAuditoria('Sessão Agendada', `${formatarTipoSessao(dados.tipo)} agendada para ${aluno.nome} em ${dados.data} às ${dados.horarioInicio}`);
     return { 
       success: true, 
       message: `Agendamento criado com sucesso para ${aluno.nome}!` 
@@ -585,7 +611,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return item;
     }));
 
+    const alunoNome = alunos.find(a => a.id === ag.alunoId)?.nome || ag.alunoId;
+
     if (acao === 'confirmado') {
+      adicionarLogAuditoria('Presença Confirmada', `Presença confirmada para ${alunoNome} (${ag.data} às ${ag.horarioInicio})`);
       setAlertaGlobal(`Presença confirmada para o agendamento de ${ag.data} às ${ag.horarioInicio}.`);
       return;
     }
@@ -650,7 +679,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return aluno;
       }));
-      adicionarLogAuditoria('Presença Realizada', `Sessão concluída para o aluno ID ${ag.alunoId}`);
+      adicionarLogAuditoria('Presença Realizada', `Sessão concluída para ${alunoNome}`);
     }
   };
 
@@ -785,13 +814,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return ag;
     }));
 
-    // Sinaliza no SIG que houve alteração de calendário
+    // Sinaliza no SIG que houve alteração de calendário e contabiliza 1 reagendamento
     setAlunos(prev => prev.map(a => a.id === alunoId ? {
       ...a,
+      totalReagendamentos: a.totalReagendamentos + 1,
       statusSincronizacaoSIG: 'pendente_ajuste_data'
     } : a));
 
-    adicionarLogAuditoria('Reagendamento em Cascata', `Deslocamento de ${diferencaDias} dias para ${alteradosCount} encontros de ${aluno.nome}`);
+    adicionarLogAuditoria('Reagendamento em Cascata', `Deslocamento de ${diferencaDias} dias para ${alteradosCount} encontros de ${aluno.nome} (SIG sinalizado para ajuste)`);
 
     return {
       success: true,
@@ -1015,12 +1045,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return a;
     }));
 
-    adicionarLogAuditoria('Registro no Diário de Bordo', `Encontro ${entrada.numeroEncontro} registrado para aluno ID ${entrada.alunoId}`);
+    if (entrada.numeroEncontro === 6) {
+      // Encerra automaticamente sessões futuras ainda abertas para evitar lembretes/horários fantasmas
+      setAgendamentos(prev => prev.map(ag => {
+        if (ag.alunoId === entrada.alunoId && (ag.status === 'agendado' || ag.status === 'confirmado')) {
+          return {
+            ...ag,
+            status: 'cancelado' as const,
+            observacoes: `${ag.observacoes ? ag.observacoes + ' | ' : ''}[Encerrado automaticamente na conclusão do Encontro 6]`
+          };
+        }
+        return ag;
+      }));
+    }
+
+    const alunoNome = alunos.find(a => a.id === entrada.alunoId)?.nome || entrada.alunoId;
+    adicionarLogAuditoria('Registro no Diário de Bordo', `Encontro ${entrada.numeroEncontro} registrado para ${alunoNome}`);
     setAlertaGlobal(
       entrada.numeroEncontro === 6
         ? 'Encontro 6 registrado! Empreendedor concluído e incluído na Fila Anti-Limbo (30/60d).'
         : 'Prontuário registrado com sucesso no Diário de Bordo.'
     );
+  };
+
+  // ATUALIZAR STATUS DE TAREFA DO DIÁRIO (SINCRONIZADO ENTRE MENTORADO E CONSULTORA)
+  const alternarStatusTarefaDiario = (diarioId: string, concluida: boolean) => {
+    setDiarios(prev => prev.map(d => {
+      if (d.id === diarioId) {
+        return {
+          ...d,
+          tarefaStatusAnterior: concluida ? 'cumprida' : 'pendente'
+        };
+      }
+      return d;
+    }));
   };
 
   // ANEXAR PDF DO DIAGNÓSTICO (SUBSTITUI QUESTIONÁRIO LONGO)
@@ -1034,7 +1092,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return a;
     }));
-    adicionarLogAuditoria('Upload de Diagnóstico PDF', `Arquivo "${arquivo.nome}" anexado ao prontuário do aluno ID ${alunoId}`);
+    const alunoNome = alunos.find(a => a.id === alunoId)?.nome || alunoId;
+    adicionarLogAuditoria('Upload de Diagnóstico PDF', `Arquivo "${arquivo.nome}" anexado ao prontuário de ${alunoNome}`);
     setAlertaGlobal('Diagnóstico em PDF anexado com sucesso para o aluno.');
   };
 
@@ -1067,7 +1126,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return a;
     }));
-    adicionarLogAuditoria('Sincronização SIG Atualizada', `Status SIG do aluno ID ${alunoId} alterado para ${statusSIG}`);
+    const alunoNome = alunos.find(a => a.id === alunoId)?.nome || alunoId;
+    adicionarLogAuditoria('Sincronização SIG Atualizada', `Status SIG de ${alunoNome} alterado para ${statusSIG}`);
     setAlertaGlobal(`Status do SIG atualizado para ${statusSIG}.`);
   };
 
@@ -1244,7 +1304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cadastrarAluno, atualizarTrilhaAluno, agendarSessao, marcarPresenca, reagendarSessao, reagendarEmCascata, cancelarSessao,
       gradeAbertaAte, setGradeAbertaAte,
       adicionarBloqueioAgenda, removerBloqueioAgenda, atualizarStatusSIG, getAlunosPassivos,
-      enviarLembreteWhatsApp, dispararMensagemWhatsApp, salvarDiarioDeBordo, anexarPdfDiagnostico, enviarDuvida, responderDuvida,
+      enviarLembreteWhatsApp, dispararMensagemWhatsApp, salvarDiarioDeBordo, alternarStatusTarefaDiario, anexarPdfDiagnostico, enviarDuvida, responderDuvida,
       adicionarMaterial, atualizarStatusMei,
       exportarBackupCloud, restaurarBackupCloud, resetarDadosDemo
     }}>

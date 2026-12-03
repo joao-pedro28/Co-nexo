@@ -1,20 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { StatusMEI } from '../types';
 import {
   Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle,
-  Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard
+  ConfirmDialog, Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard
 } from '../components/ui';
-import { cn, formatarTipoBloqueio } from '../lib/utils';
+import { cn, formatarTipoBloqueio, formatarDataBR } from '../lib/utils';
 import {
   BarChart3, Clock, TrendingUp, FileSpreadsheet,
-  AlertTriangle, CheckCircle2, Users, Target, Calendar,
-  Activity, Building2, Lock, Unlock, Plus, Trash2, Printer, Layers,
-  Search, MessageSquare, Check
+  CheckCircle2, Target, Calendar,
+  Activity, Building2, Lock, Unlock, Plus, Trash2, Printer,
+  Search, MessageSquare, Check, ChevronRight
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 type EstratTipo = 'assiduidade' | 'conversao_mei' | 'horas' | 'retencao' | 'trilhas' | 'acompanhamento' | null;
+
+interface FollowUpState {
+  d30?: boolean;
+  d60?: boolean;
+}
 
 export const RegisView: React.FC = () => {
   const {
@@ -25,11 +30,25 @@ export const RegisView: React.FC = () => {
   } = useApp();
 
   const [filtroFunil, setFiltroFunil] = useState<string>('todos');
+  const [buscaFunil, setBuscaFunil] = useState<string>('');
   const [showModalImpressaoABNT, setShowModalImpressaoABNT] = useState(false);
-  const [followUpsRegistrados, setFollowUpsRegistrados] = useState<Record<string, boolean>>(() => {
+  const [enviandoFollowUpId, setEnviandoFollowUpId] = useState<string | null>(null);
+  const [bloqueioParaRemover, setBloqueioParaRemover] = useState<{ id: string; motivo: string } | null>(null);
+
+  const [followUpsRegistrados, setFollowUpsRegistrados] = useState<Record<string, FollowUpState>>(() => {
     try {
       const saved = localStorage.getItem('conex_hub_followups_registrados');
-      return saved ? JSON.parse(saved) : {};
+      if (!saved) return {};
+      const parsed = JSON.parse(saved);
+      const normalized: Record<string, FollowUpState> = {};
+      Object.entries(parsed).forEach(([k, v]) => {
+        if (typeof v === 'boolean') {
+          normalized[k] = { d30: v };
+        } else if (v && typeof v === 'object') {
+          normalized[k] = v as FollowUpState;
+        }
+      });
+      return normalized;
     } catch {
       return {};
     }
@@ -56,6 +75,7 @@ export const RegisView: React.FC = () => {
   const totalMeisAbertos = alunos.filter((a) => a.statusMei === 'MEI Aberto e Ativo' || a.statusPrograma === 'MEI Formalizado').length;
   const totalMeisEmProcesso = alunos.filter((a) => a.statusMei === 'Em Análise / Documentação').length;
   const totalInformais = alunos.filter((a) => a.statusMei === 'Informal / Sem CNPJ').length;
+  const totalDesistenciasMei = alunos.filter((a) => a.statusMei === 'Desistência / Sem Interesse').length;
   const taxaConversaoMei = totalAlunos > 0 ? ((totalMeisAbertos / totalAlunos) * 100).toFixed(1) : '0.0';
 
   const agendamentosRealizados = agendamentos.filter((a) => a.status === 'realizado');
@@ -72,7 +92,9 @@ export const RegisView: React.FC = () => {
   const taxaNoShow = totalSessoesFinalizadas > 0
     ? ((totalFaltasGerais / totalSessoesFinalizadas) * 100).toFixed(1)
     : '0.0';
-  const taxaAssiduidade = (100 - Number(taxaNoShow)).toFixed(1);
+  const taxaAssiduidadeDisplay = totalSessoesFinalizadas > 0
+    ? `${(100 - Number(taxaNoShow)).toFixed(1)}%`
+    : '—';
 
   const alunosDesligados = alunos.filter((a) => a.statusPrograma === 'Desligado');
   const totalDesligados = alunosDesligados.length;
@@ -84,6 +106,14 @@ export const RegisView: React.FC = () => {
     (a) => (a.totalFaltas === 1 || a.totalReagendamentos === 2) && a.statusPrograma !== 'Desligado'
   );
   const filaAntiLimbo = alunos.filter((a) => a.statusPrograma === 'Concluído' || a.statusPrograma === 'MEI Formalizado' || a.dataFollowUp30d);
+
+  const isSegundoTrimestreAberto =
+    gradeAbertaAte.toLowerCase().includes('abril') || gradeAbertaAte.includes('2º Trimestre');
+
+  const bloqueiosOrdenados = useMemo(
+    () => [...bloqueios].sort((a, b) => a.dataInicio.localeCompare(b.dataInicio)),
+    [bloqueios]
+  );
 
   // Classificação mutuamente exclusiva de Trilhas (sem dupla contagem)
   const getTrilhaGrupo = (a: typeof alunos[number]): 'trilha1' | 'trilha2' | null => {
@@ -99,13 +129,6 @@ export const RegisView: React.FC = () => {
   const estratTrilha = {
     trilha1: alunos.filter((a) => getTrilhaGrupo(a) === 'trilha1').length,
     trilha2: alunos.filter((a) => getTrilhaGrupo(a) === 'trilha2').length,
-  };
-
-  const formatarDataBR = (iso?: string): string => {
-    if (!iso) return '—';
-    const partes = iso.split('-');
-    if (partes.length !== 3) return iso;
-    return `${partes[2]}/${partes[1]}/${partes[0]}`;
   };
 
   const getHorasExecutadasAluno = (alunoId: string): number =>
@@ -124,9 +147,13 @@ export const RegisView: React.FC = () => {
     return { taxa, realizadas, faltas };
   };
 
-  const handleRegistrarFollowUp = (aluno: typeof alunos[number]) => {
+  const persistirFollowUp = (aluno: typeof alunos[number], etapa: 'd30' | 'd60', silencioso = false) => {
     setFollowUpsRegistrados((prev) => {
-      const next = { ...prev, [aluno.id]: true };
+      const atual = prev[aluno.id] || {};
+      const next = {
+        ...prev,
+        [aluno.id]: { ...atual, [etapa]: !atual[etapa] }
+      };
       try {
         localStorage.setItem('conex_hub_followups_registrados', JSON.stringify(next));
       } catch {
@@ -134,15 +161,22 @@ export const RegisView: React.FC = () => {
       }
       return next;
     });
-    adicionarLogAuditoria('Follow-up Anti-Limbo Registrado', `Contato pós-trilha (30/60d) registrado para ${aluno.nome}`);
-    toast.success(`Follow-up de ${aluno.nome} registrado com sucesso.`);
+    const labelEtapa = etapa === 'd30' ? '30 dias' : '60 dias';
+    adicionarLogAuditoria('Follow-up Anti-Limbo Registrado', `Contato pós-trilha (${labelEtapa}) atualizado para ${aluno.nome}`);
+    if (!silencioso) {
+      toast.success(`Follow-up de ${labelEtapa} atualizado para ${aluno.nome}.`);
+    }
   };
 
   const handleWhatsAppFollowUp = async (aluno: typeof alunos[number]) => {
-    const texto = `Olá, ${aluno.nome}! Aqui é da Coordenação do Co.Nexo SENAC SAJ. Estamos fazendo o acompanhamento pós-trilha (30/60 dias) do seu negócio (${aluno.negocio}). Como estão as vendas e a formalização MEI?`;
+    setEnviandoFollowUpId(aluno.id);
+    const atual = followUpsRegistrados[aluno.id] || {};
+    const etapaAlvo: 'd30' | 'd60' = atual.d30 ? 'd60' : 'd30';
+    const texto = `Olá, ${aluno.nome}! Aqui é da Coordenação do Co.Nexo SENAC SAJ. Estamos fazendo o acompanhamento pós-trilha (${etapaAlvo === 'd30' ? '30' : '60'} dias) do seu negócio (${aluno.negocio}). Como estão as vendas e a formalização MEI?`;
     const res = await dispararMensagemWhatsApp({ alunoId: aluno.id, texto, tipo: 'lembrete' });
-    if (res.success) {
-      handleRegistrarFollowUp(aluno);
+    setEnviandoFollowUpId(null);
+    if (res.success && !atual[etapaAlvo]) {
+      persistirFollowUp(aluno, etapaAlvo, true);
     }
   };
 
@@ -179,8 +213,10 @@ export const RegisView: React.FC = () => {
   };
 
   const handleAbrirProximoPeriodo = () => {
+    if (isSegundoTrimestreAberto) return;
     setGradeAbertaAte('30 de Abril de 2027 (2º Trimestre)');
-    toast.success('Grade de agendamento expandida até 30 de Abril de 2027 para Recepção e Consultoras.');
+    adicionarLogAuditoria('Janela de Grade Expandida', 'Grade de agendamento liberada até 30 de Abril de 2027 (2º Trimestre)');
+    toast.success('Grade de agendamento expandida até 30 de Abril de 2027 para Recepção, Consultoras e Mentorados.');
   };
 
   const exportarRelatorioCsv = () => {
@@ -196,6 +232,7 @@ export const RegisView: React.FC = () => {
     link.download = `relatorio_gestao_conexo_saj_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+    adicionarLogAuditoria('Relatório CSV Exportado', `Exportação CSV da carteira (${alunos.length} empreendedores)`);
     toast.success('Relatório CSV exportado com sucesso.');
   };
 
@@ -205,6 +242,9 @@ export const RegisView: React.FC = () => {
   };
 
   const alunosFiltradosFunil = alunos.filter((a) => {
+    const q = buscaFunil.toLowerCase();
+    const matchBusca = !q || a.nome.toLowerCase().includes(q) || a.negocio.toLowerCase().includes(q);
+    if (!matchBusca) return false;
     if (filtroFunil === 'todos') return true;
     if (filtroFunil === 'inscritos') return a.statusPrograma === 'Inscrito' || a.statusPrograma.includes('Agendada');
     if (filtroFunil === 'emTrilha') return a.statusPrograma.startsWith('Em Trilha');
@@ -219,7 +259,7 @@ export const RegisView: React.FC = () => {
     const matchBusca = !q || a.nome.toLowerCase().includes(q) || a.negocio.toLowerCase().includes(q);
     if (!matchBusca) return false;
     if (modalEstrat.tipo === 'conversao_mei') return a.statusMei === 'MEI Aberto e Ativo' || a.statusMei === 'Em Análise / Documentação';
-    if (modalEstrat.tipo === 'retencao') return a.statusPrograma === 'Desligado' || a.totalFaltas >= 1;
+    if (modalEstrat.tipo === 'retencao') return a.statusPrograma === 'Desligado' || a.totalFaltas >= 1 || a.totalReagendamentos >= 2;
     if (modalEstrat.tipo === 'horas') return getHorasExecutadasAluno(a.id) > 0;
     if (modalEstrat.tipo === 'assiduidade') {
       const info = getAssiduidadeAluno(a.id, a.totalFaltas);
@@ -261,12 +301,16 @@ export const RegisView: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
           label="Taxa de Assiduidade"
-          value={`${taxaAssiduidade}%`}
-          meta={`Meta: 85% · No-show: ${taxaNoShow}%`}
+          value={taxaAssiduidadeDisplay}
+          meta={
+            totalSessoesFinalizadas > 0
+              ? `Meta: 85% · No-show: ${taxaNoShow}%`
+              : '0 sessões finalizadas · Meta: 85%'
+          }
           actionLabel="Estratificar"
-          tone="success"
+          tone={totalSessoesFinalizadas > 0 ? 'success' : 'neutral'}
           icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />}
-          onClick={() => openEstrat('assiduidade', 'Estratificação de Assiduidade', `Presença geral de ${taxaAssiduidade}% com controle de faltas e no-show.`)}
+          onClick={() => openEstrat('assiduidade', 'Estratificação de Assiduidade', `Presença geral: ${taxaAssiduidadeDisplay} (${totalSessoesFinalizadas} sessões finalizadas).`)}
         />
         <StatCard
           label="Conversão MEI"
@@ -297,8 +341,8 @@ export const RegisView: React.FC = () => {
         />
       </div>
 
-      {/* Navegação por abas */}
-      <div className="border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
+      {/* Abas visíveis apenas no mobile (no desktop a Sidebar já exibe a navegação sem redundância) */}
+      <div className="md:hidden border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
         {tabs.map((t) => {
           const active = activeTab === t.id;
           return (
@@ -354,7 +398,7 @@ export const RegisView: React.FC = () => {
                 })}
               </div>
 
-              <div className="pt-4 border-t border-border-subtle grid grid-cols-3 gap-3 tabular-nums">
+              <div className={cn('pt-4 border-t border-border-subtle grid gap-3 tabular-nums', totalDesistenciasMei > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
                 <div className="p-3 rounded-control bg-subtle/50 border border-border-subtle">
                   <div className="text-[11px] text-foreground-muted">MEI Ativo</div>
                   <div className="text-lg font-semibold text-foreground mt-0.5">{totalMeisAbertos}</div>
@@ -367,6 +411,12 @@ export const RegisView: React.FC = () => {
                   <div className="text-[11px] text-foreground-muted">Informais</div>
                   <div className="text-lg font-semibold text-foreground mt-0.5">{totalInformais}</div>
                 </div>
+                {totalDesistenciasMei > 0 && (
+                  <div className="p-3 rounded-control bg-subtle/50 border border-border-subtle">
+                    <div className="text-[11px] text-foreground-muted">Desistência</div>
+                    <div className="text-lg font-semibold text-foreground mt-0.5">{totalDesistenciasMei}</div>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -375,41 +425,69 @@ export const RegisView: React.FC = () => {
             <CardHeader>
               <div>
                 <CardTitle>Alertas Preventivos de Governança</CardTitle>
-                <CardDescription>Pontos que exigem ação da coordenação ou recepção.</CardDescription>
+                <CardDescription>Clique em qualquer indicador para inspecionar ou agir.</CardDescription>
               </div>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              <div className="p-3 rounded-control border border-warning-border bg-warning-bg/60 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => openEstrat('retencao', 'Retenção e Risco Preventivo', 'Empreendedores próximos ou no limite de desligamento.')}
+                className="w-full text-left p-3 rounded-control border border-warning-border bg-warning-bg/60 hover:bg-warning-bg flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-warning-text">Risco Preventivo (1 falta / 2 reagend.)</div>
                   <div className="text-[11px] text-foreground-secondary">Empreendedores próximos do limite de desligamento.</div>
                 </div>
-                <Badge variant="warning" className="tabular-nums shrink-0">{alunosRiscoPreventivo.length}</Badge>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Badge variant="warning" className="tabular-nums">{alunosRiscoPreventivo.length}</Badge>
+                  <ChevronRight className="w-3.5 h-3.5 text-warning-text" strokeWidth={1.75} />
+                </div>
+              </button>
 
-              <div className="p-3 rounded-control border border-border-subtle bg-subtle/40 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('funil')}
+                className="w-full text-left p-3 rounded-control border border-border-subtle bg-subtle/40 hover:bg-subtle flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-foreground">Alunos Passivos (&gt;15 dias)</div>
                   <div className="text-[11px] text-foreground-secondary">Sem agendamento futuro registrado na grade.</div>
                 </div>
-                <Badge variant="neutral" className="tabular-nums shrink-0">{alunosPassivos.length}</Badge>
-              </div>
-
-              <div className="p-3 rounded-control border border-border-subtle bg-subtle/40 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-foreground">Prontuários no Diário de Bordo</div>
-                  <div className="text-[11px] text-foreground-secondary">Registros pedagógicos preenchidos pelas consultoras.</div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Badge variant="neutral" className="tabular-nums">{alunosPassivos.length}</Badge>
+                  <ChevronRight className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
                 </div>
-                <Badge variant="accent" className="tabular-nums shrink-0">{diarios.length}</Badge>
-              </div>
+              </button>
 
-              <div className="p-3 rounded-control border border-border-subtle bg-subtle/40 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('anti_limbo')}
+                className="w-full text-left p-3 rounded-control border border-border-subtle bg-subtle/40 hover:bg-subtle flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground">Fila Anti-Limbo (30/60d)</div>
+                  <div className="text-[11px] text-foreground-secondary">Concluintes em monitoramento pós-trilha · {diarios.length} diários.</div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Badge variant="accent" className="tabular-nums">{filaAntiLimbo.length}</Badge>
+                  <ChevronRight className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('calendario_abertura')}
+                className="w-full text-left p-3 rounded-control border border-border-subtle bg-subtle/40 hover:bg-subtle flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-foreground">Bloqueios de Agenda Ativos</div>
                   <div className="text-[11px] text-foreground-secondary">Férias, recessos e feriados da unidade.</div>
                 </div>
-                <Badge variant="neutral" className="tabular-nums shrink-0">{bloqueios.length}</Badge>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Badge variant="neutral" className="tabular-nums">{bloqueios.length}</Badge>
+                  <ChevronRight className="w-3.5 h-3.5 text-foreground-muted" strokeWidth={1.75} />
+                </div>
+              </button>
             </CardContent>
           </Card>
         </div>
@@ -447,21 +525,32 @@ export const RegisView: React.FC = () => {
           </div>
 
           <Card>
-            <CardHeader>
+            <CardHeader className="flex-col sm:flex-row sm:items-center">
               <div>
-                <CardTitle>Carteira de Empreendedores no Funil</CardTitle>
+                <CardTitle>Carteira de Empreendedores no Funil ({alunosFiltradosFunil.length})</CardTitle>
                 <CardDescription>Atualize o status de formalização MEI diretamente na linha do empreendedor.</CardDescription>
               </div>
-              {filtroFunil !== 'todos' && (
-                <Button variant="ghost" size="xs" onClick={() => setFiltroFunil('todos')}>
-                  Limpar filtro
-                </Button>
-              )}
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" strokeWidth={1.75} />
+                  <Input
+                    value={buscaFunil}
+                    onChange={(e) => setBuscaFunil(e.target.value)}
+                    placeholder="Buscar empreendedor ou negócio..."
+                    className="pl-8 h-8"
+                  />
+                </div>
+                {(filtroFunil !== 'todos' || buscaFunil) && (
+                  <Button variant="ghost" size="xs" onClick={() => { setFiltroFunil('todos'); setBuscaFunil(''); }}>
+                    Limpar
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="p-0">
               {alunosFiltradosFunil.length === 0 ? (
                 <div className="p-6">
-                  <EmptyState title="Nenhum empreendedor nesta etapa" description="Selecione outro estágio do funil para visualizar registros." />
+                  <EmptyState title="Nenhum empreendedor nesta etapa" description="Ajuste a busca ou selecione outro estágio do funil." />
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -487,7 +576,7 @@ export const RegisView: React.FC = () => {
                             {a.trilha || 'A definir'}
                           </td>
                           <td className="py-3 px-4">
-                            <Badge variant={a.statusPrograma === 'Desligado' ? 'danger' : a.statusPrograma === 'Concluído' ? 'success' : 'neutral'}>
+                            <Badge variant={a.statusPrograma === 'Desligado' ? 'danger' : a.statusPrograma === 'Concluído' || a.statusPrograma === 'MEI Formalizado' ? 'success' : 'neutral'}>
                               {a.statusPrograma}
                             </Badge>
                           </td>
@@ -523,7 +612,7 @@ export const RegisView: React.FC = () => {
       {/* ABA 3: ABERTURA & BLOQUEIOS */}
       {activeTab === 'calendario_abertura' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <Card className="lg:col-span-5">
+          <Card className="lg:col-span-5 h-fit">
             <CardHeader>
               <div>
                 <CardTitle>Janela de Abertura Trimestral</CardTitle>
@@ -537,10 +626,23 @@ export const RegisView: React.FC = () => {
                 <div className="text-sm font-semibold text-foreground mt-1">{gradeAbertaAte}</div>
               </div>
               <p className="text-xs text-foreground-secondary leading-relaxed">
-                Ao liberar o próximo trimestre, a Recepção (Max) e as Consultoras passam a visualizar e alocar blocos de 6 sessões na nova janela.
+                Ao liberar o próximo trimestre, a Recepção (Max), as Consultoras e o Portal do Mentorado passam a visualizar e alocar sessões na nova janela.
               </p>
-              <Button variant="primary" size="sm" className="w-full" onClick={handleAbrirProximoPeriodo}>
-                Liberar Próximo Trimestre
+              <Button
+                variant={isSegundoTrimestreAberto ? 'outline' : 'primary'}
+                size="sm"
+                className="w-full"
+                disabled={isSegundoTrimestreAberto}
+                onClick={handleAbrirProximoPeriodo}
+              >
+                {isSegundoTrimestreAberto ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    2º Trimestre Já Liberado
+                  </>
+                ) : (
+                  'Liberar Próximo Trimestre'
+                )}
               </Button>
             </CardContent>
           </Card>
@@ -548,8 +650,8 @@ export const RegisView: React.FC = () => {
           <Card className="lg:col-span-7">
             <CardHeader>
               <div>
-                <CardTitle>Bloqueios de Agenda &amp; Recessos</CardTitle>
-                <CardDescription>Impede automaticamente agendamentos em datas indisponíveis.</CardDescription>
+                <CardTitle>Bloqueios de Agenda &amp; Recessos ({bloqueiosOrdenados.length})</CardTitle>
+                <CardDescription>Ordenados por data inicial. Impede agendamentos em datas indisponíveis.</CardDescription>
               </div>
               <Button variant="primary" size="sm" onClick={() => setModalNovoBloqueio(true)}>
                 <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -557,7 +659,7 @@ export const RegisView: React.FC = () => {
               </Button>
             </CardHeader>
             <CardContent>
-              {bloqueios.length === 0 ? (
+              {bloqueiosOrdenados.length === 0 ? (
                 <EmptyState
                   icon={<Lock className="w-5 h-5" strokeWidth={1.75} />}
                   title="Nenhum bloqueio cadastrado"
@@ -565,7 +667,7 @@ export const RegisView: React.FC = () => {
                 />
               ) : (
                 <div className="divide-y divide-border-subtle border border-border-subtle rounded-card overflow-hidden">
-                  {bloqueios.map((b) => {
+                  {bloqueiosOrdenados.map((b) => {
                     const cons = consultores.find((c) => c.id === b.consultorId);
                     return (
                       <div key={b.id} className="p-3.5 flex items-center justify-between gap-3 bg-surface hover:bg-subtle/40">
@@ -575,15 +677,16 @@ export const RegisView: React.FC = () => {
                             <span className="text-xs font-semibold text-foreground truncate">{b.motivo}</span>
                           </div>
                           <div className="text-[11px] text-foreground-muted mt-1 tabular-nums">
-                            {b.dataInicio.split('-').reverse().join('/')} até {b.dataFim.split('-').reverse().join('/')} ·{' '}
+                            {formatarDataBR(b.dataInicio)} até {formatarDataBR(b.dataFim)} ·{' '}
                             {b.consultorId === 'todos' || !b.consultorId ? 'Unidade Geral (SAJ)' : cons?.nome || b.consultorId}
                           </div>
                         </div>
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => removerBloqueioAgenda(b.id)}
+                          onClick={() => setBloqueioParaRemover({ id: b.id, motivo: b.motivo })}
                           title="Remover bloqueio"
+                          aria-label={`Remover bloqueio ${b.motivo}`}
                           className="hover:text-danger-text hover:bg-danger-bg shrink-0"
                         >
                           <Trash2 className="w-4 h-4" strokeWidth={1.75} />
@@ -628,12 +731,12 @@ export const RegisView: React.FC = () => {
                       <th className="py-2.5 px-4">Follow-up 30d</th>
                       <th className="py-2.5 px-4">Follow-up 60d</th>
                       <th className="py-2.5 px-4">Status MEI</th>
-                      <th className="py-2.5 px-4 text-right">Ações</th>
+                      <th className="py-2.5 px-4 text-right">Ações Pós-Trilha</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle tabular-nums">
                     {filaAntiLimbo.map((a) => {
-                      const contatado = !!followUpsRegistrados[a.id];
+                      const st = followUpsRegistrados[a.id] || {};
                       return (
                         <tr key={a.id} className="hover:bg-subtle/40">
                           <td className="py-3 px-4">
@@ -648,18 +751,34 @@ export const RegisView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
-                              <Button variant="outline" size="xs" onClick={() => handleWhatsAppFollowUp(a)}>
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                loading={enviandoFollowUpId === a.id}
+                                disabled={enviandoFollowUpId !== null && enviandoFollowUpId !== a.id}
+                                onClick={() => handleWhatsAppFollowUp(a)}
+                              >
                                 <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
                                 WhatsApp
                               </Button>
-                              {contatado ? (
-                                <Badge variant="success" dot>Contatado</Badge>
-                              ) : (
-                                <Button variant="primary" size="xs" onClick={() => handleRegistrarFollowUp(a)}>
-                                  <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                  Registrar
-                                </Button>
-                              )}
+                              <Button
+                                variant={st.d30 ? 'secondary' : 'outline'}
+                                size="xs"
+                                onClick={() => persistirFollowUp(a, 'd30')}
+                                title="Marcar/desmarcar acompanhamento de 30 dias"
+                              >
+                                {st.d30 && <Check className="w-3 h-3" strokeWidth={2} />}
+                                30d
+                              </Button>
+                              <Button
+                                variant={st.d60 ? 'secondary' : 'outline'}
+                                size="xs"
+                                onClick={() => persistirFollowUp(a, 'd60')}
+                                title="Marcar/desmarcar acompanhamento de 60 dias"
+                              >
+                                {st.d60 && <Check className="w-3 h-3" strokeWidth={2} />}
+                                60d
+                              </Button>
                             </div>
                           </td>
                         </tr>
@@ -693,7 +812,7 @@ export const RegisView: React.FC = () => {
               <Label htmlFor="bloq-cons">Escopo / Consultora</Label>
               <Select id="bloq-cons" value={bloqConsultorId} onChange={(e) => setBloqConsultorId(e.target.value)}>
                 <option value="todos">Toda a Unidade SAJ</option>
-                {consultores.map((c) => (
+                {consultores.filter((c) => c.id !== 'c3').map((c) => (
                   <option key={c.id} value={c.id}>{c.nome}</option>
                 ))}
               </Select>
@@ -725,6 +844,18 @@ export const RegisView: React.FC = () => {
           </div>
         </form>
       </Dialog>
+
+      {/* CONFIRMAÇÃO DE REMOÇÃO DE BLOQUEIO */}
+      <ConfirmDialog
+        open={!!bloqueioParaRemover}
+        onOpenChange={(open) => !open && setBloqueioParaRemover(null)}
+        title="Remover bloqueio de agenda"
+        description={`Deseja remover o bloqueio "${bloqueioParaRemover?.motivo}"? As datas voltarão a ficar disponíveis para agendamento na Recepção e no Portal do Mentorado.`}
+        confirmLabel="Remover Bloqueio"
+        onConfirm={() => {
+          if (bloqueioParaRemover) removerBloqueioAgenda(bloqueioParaRemover.id);
+        }}
+      />
 
       {/* MODAL ESTRATIFICAÇÃO */}
       <Dialog
@@ -832,7 +963,7 @@ export const RegisView: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
             <div className="p-3 rounded-control border border-border-subtle bg-subtle/40">
               <div className="text-[10px] text-foreground-muted">Assiduidade</div>
-              <div className="text-base font-semibold">{taxaAssiduidade}%</div>
+              <div className="text-base font-semibold">{taxaAssiduidadeDisplay}</div>
             </div>
             <div className="p-3 rounded-control border border-border-subtle bg-subtle/40">
               <div className="text-[10px] text-foreground-muted">Conversão MEI</div>

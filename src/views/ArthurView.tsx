@@ -5,12 +5,12 @@ import {
   Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle,
   Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard, Textarea
 } from '../components/ui';
-import { cn } from '../lib/utils';
+import { cn, formatarDataBR, formatarStatusAgendamento } from '../lib/utils';
 import {
   Calendar as CalendarIcon, Clock, CheckCircle2, MessageCircle,
   BookOpen, Send, MapPin, FileCheck, ExternalLink, Check,
   RefreshCw, XCircle, AlertTriangle, FileText, Download,
-  DollarSign, Calculator, TrendingUp, ShieldCheck, Copy
+  DollarSign, Calculator, TrendingUp, ShieldCheck, Copy, RotateCcw, Sparkles
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -20,37 +20,98 @@ interface DiaAgenda {
   diaNum: string;
   mesAbrev: string;
   mesChave: string;
+  mesNome: string;
   slots: string[];
 }
 
-const MESES_CONFIG = [
-  { chave: '2026-10', nome: 'Outubro 2026' },
-  { chave: '2026-11', nome: 'Novembro 2026' },
-  { chave: '2026-12', nome: 'Dezembro 2026' },
-  { chave: '2027-01', nome: 'Janeiro 2027' },
+const MESES_NOMES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
+const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const DIAS_SEMANA_ABREV = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-const DIAS_DISPONIVEIS: DiaAgenda[] = [
-  { data: '2026-10-20', diaSemana: 'Ter', diaNum: '20', mesAbrev: 'Out', mesChave: '2026-10', slots: ['09:00 às 11:00', '14:00 às 16:00', '16:00 às 18:00'] },
-  { data: '2026-10-22', diaSemana: 'Qui', diaNum: '22', mesAbrev: 'Out', mesChave: '2026-10', slots: ['14:00 às 16:00', '16:00 às 18:00'] },
-  { data: '2026-10-27', diaSemana: 'Ter', diaNum: '27', mesAbrev: 'Out', mesChave: '2026-10', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2026-11-03', diaSemana: 'Ter', diaNum: '03', mesAbrev: 'Nov', mesChave: '2026-11', slots: ['09:00 às 11:00', '14:00 às 16:00', '16:00 às 18:00'] },
-  { data: '2026-11-05', diaSemana: 'Qui', diaNum: '05', mesAbrev: 'Nov', mesChave: '2026-11', slots: ['14:00 às 16:00', '16:00 às 18:00'] },
-  { data: '2026-11-10', diaSemana: 'Ter', diaNum: '10', mesAbrev: 'Nov', mesChave: '2026-11', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2026-11-17', diaSemana: 'Ter', diaNum: '17', mesAbrev: 'Nov', mesChave: '2026-11', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2026-11-24', diaSemana: 'Ter', diaNum: '24', mesAbrev: 'Nov', mesChave: '2026-11', slots: ['09:00 às 11:00', '14:00 às 16:00', '16:00 às 18:00'] },
-  { data: '2026-12-01', diaSemana: 'Ter', diaNum: '01', mesAbrev: 'Dez', mesChave: '2026-12', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2026-12-08', diaSemana: 'Ter', diaNum: '08', mesAbrev: 'Dez', mesChave: '2026-12', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2026-12-15', diaSemana: 'Ter', diaNum: '15', mesAbrev: 'Dez', mesChave: '2026-12', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2027-01-12', diaSemana: 'Ter', diaNum: '12', mesAbrev: 'Jan', mesChave: '2027-01', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-  { data: '2027-01-19', diaSemana: 'Ter', diaNum: '19', mesAbrev: 'Jan', mesChave: '2027-01', slots: ['09:00 às 11:00', '14:00 às 16:00'] },
-];
+const gerarDiasDisponiveisDinamicos = (hojeISO: string, gradeAbertaAte: string, isTurnoNoite: boolean): DiaAgenda[] => {
+  const slotsPadrao = isTurnoNoite
+    ? ['18:00 às 20:00', '20:00 às 22:00']
+    : ['13:00 às 15:00', '15:00 às 17:00'];
+
+  const fimJanelaISO =
+    gradeAbertaAte.toLowerCase().includes('abril') || gradeAbertaAte.includes('2º Trimestre')
+      ? '2027-04-30'
+      : '2027-01-31';
+
+  const inicio = new Date(`${hojeISO}T12:00:00`);
+  const fim = new Date(`${fimJanelaISO}T12:00:00`);
+
+  // Garante pelo menos 45 dias à frente caso a data do sistema já tenha ultrapassado fimJanelaISO
+  if (fim < inicio) {
+    fim.setTime(inicio.getTime());
+    fim.setDate(fim.getDate() + 45);
+  }
+
+  const lista: DiaAgenda[] = [];
+  const cursor = new Date(inicio);
+
+  while (cursor <= fim) {
+    const dow = cursor.getDay();
+    // Terças (2) e Quintas (4) — dias padrão de mentoria presencial SAJ
+    if (dow === 2 || dow === 4) {
+      const ano = cursor.getFullYear();
+      const mes = cursor.getMonth();
+      const dia = cursor.getDate();
+      const mesStr = String(mes + 1).padStart(2, '0');
+      const diaStr = String(dia).padStart(2, '0');
+      const dataISO = `${ano}-${mesStr}-${diaStr}`;
+
+      lista.push({
+        data: dataISO,
+        diaSemana: DIAS_SEMANA_ABREV[dow],
+        diaNum: diaStr,
+        mesAbrev: MESES_ABREV[mes],
+        mesChave: `${ano}-${mesStr}`,
+        mesNome: `${MESES_NOMES[mes]} ${ano}`,
+        slots: slotsPadrao,
+      });
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  return lista;
+};
+
+interface CalcStorageState {
+  custoInsumos: number;
+  custoEmbalagem: number;
+  custoFixoUnit: number;
+  margemDesejada: number;
+  vendasPix: number;
+  vendasDinheiro: number;
+  vendasCartao: number;
+  saidaMercado: number;
+  saidaGas: number;
+  saidaMoto: number;
+}
+
+const DEFAULT_CALC_STATE: CalcStorageState = {
+  custoInsumos: 0,
+  custoEmbalagem: 0,
+  custoFixoUnit: 0,
+  margemDesejada: 35,
+  vendasPix: 0,
+  vendasDinheiro: 0,
+  vendasCartao: 0,
+  saidaMercado: 0,
+  saidaGas: 0,
+  saidaMoto: 0,
+};
 
 export const ArthurView: React.FC = () => {
   const {
-    currentUser, bloqueios,
+    currentUser, bloqueios, gradeAbertaAte,
     alunos, agendamentos, duvidas, materiais, diarios,
     marcarPresenca, agendarSessao, reagendarSessao, cancelarSessao,
+    alternarStatusTarefaDiario,
     enviarDuvida, consultores, activeTab, setActiveTab,
   } = useApp();
 
@@ -62,33 +123,64 @@ export const ArthurView: React.FC = () => {
     alunos.find((a) => a.id === 'a1') ||
     alunos[0];
 
-  const proximoAgendamento = agendamentos.find(
-    (ag) => ag.alunoId === alunoAtivo.id && (ag.status === 'agendado' || ag.status === 'confirmado')
+  const hojeISO = new Date().toISOString().split('T')[0];
+
+  const agendamentosDoAluno = agendamentos.filter((ag) => ag.alunoId === alunoAtivo.id);
+
+  // Prioriza o próximo encontro futuro (ordenado por data/hora); só recorre a pendentes passados se não houver futuros
+  const agendamentosAtivosAluno = agendamentosDoAluno
+    .filter((ag) => ag.status === 'agendado' || ag.status === 'confirmado')
+    .sort((a, b) => `${a.data}T${a.horarioInicio}`.localeCompare(`${b.data}T${b.horarioInicio}`));
+
+  const proximoAgendamento =
+    agendamentosAtivosAluno.find((ag) => ag.data >= hojeISO) || agendamentosAtivosAluno[0];
+  const outrosAgendamentosFuturos = agendamentosAtivosAluno.filter(
+    (ag) => ag.id !== proximoAgendamento?.id && ag.data >= hojeISO
   );
-  const consultora = consultores.find((c) => c.id === proximoAgendamento?.consultorId) || consultores[0];
+
+  // Resolve a consultora real vinculada à carteira do aluno (Aline c1 ou Laize c2)
+  const consultorIdAluno = normalizeConsultorId(
+    proximoAgendamento?.consultorId || agendamentosDoAluno[0]?.consultorId || 'c1'
+  );
+  const consultora = consultores.find((c) => normalizeConsultorId(c.id) === consultorIdAluno) || consultores[0];
+  const isTurnoNoite = consultorIdAluno === 'c2';
+
   const meusDiarios = diarios.filter((d) => d.alunoId === alunoAtivo.id);
   const minhasDuvidas = duvidas.filter((d) => d.alunoId === alunoAtivo.id);
+  const duvidasRespondidasCount = minhasDuvidas.filter((d) => d.status === 'respondida').length;
+
   const materiaisDoAluno = materiais.filter(
     (mat) => !mat.destinatarioAlunoId || mat.destinatarioAlunoId === 'todos' || mat.destinatarioAlunoId === alunoAtivo.id
   );
+  const [filtroCategoriaMaterial, setFiltroCategoriaMaterial] = useState<string>('todas');
+  const materiaisFiltrados = materiaisDoAluno.filter(
+    (m) => filtroCategoriaMaterial === 'todas' || m.categoria === filtroCategoriaMaterial
+  );
+
+  const isDesligado = alunoAtivo.statusPrograma === 'Desligado' || alunoAtivo.totalFaltas >= 2 || alunoAtivo.totalReagendamentos >= 3;
+  const isConcluido = alunoAtivo.statusPrograma === 'Concluído' || alunoAtivo.statusPrograma === 'MEI Formalizado';
+  const bloqueioAgendamentoPorStatus = isDesligado || isConcluido;
 
   const LIMITE_CANCELAMENTOS = 2;
   const cancelamentosRealizados = alunoAtivo.totalCancelamentos || 0;
   const atingiuLimiteCancelamento = cancelamentosRealizados >= LIMITE_CANCELAMENTOS;
 
-  // Filtrar apenas datas futuras (>= hojeISO)
-  const hojeISO = new Date().toISOString().split('T')[0];
+  // Datas dinâmicas sincronizadas com a janela aberta pelo Régis (gradeAbertaAte)
   const diasFuturos = useMemo(
-    () => DIAS_DISPONIVEIS.filter((d) => d.data >= hojeISO),
-    [hojeISO]
-  );
-  const mesesDisponiveis = useMemo(
-    () => MESES_CONFIG.filter((m) => diasFuturos.some((d) => d.mesChave === m.chave)),
-    [diasFuturos]
+    () => gerarDiasDisponiveisDinamicos(hojeISO, gradeAbertaAte, isTurnoNoite),
+    [hojeISO, gradeAbertaAte, isTurnoNoite]
   );
 
-  const mesInicial = mesesDisponiveis[0]?.chave || MESES_CONFIG[MESES_CONFIG.length - 1].chave;
-  const dataInicial = diasFuturos.find((d) => d.mesChave === mesInicial)?.data || diasFuturos[0]?.data || '';
+  const mesesDisponiveis = useMemo(() => {
+    const mapa = new Map<string, string>();
+    diasFuturos.forEach((d) => {
+      if (!mapa.has(d.mesChave)) mapa.set(d.mesChave, d.mesNome);
+    });
+    return Array.from(mapa.entries()).map(([chave, nome]) => ({ chave, nome }));
+  }, [diasFuturos]);
+
+  const mesInicial = mesesDisponiveis[0]?.chave || '';
+  const dataInicial = diasFuturos.find((d) => d.mesChave === mesInicial)?.data || '';
 
   // Novo agendamento
   const [mesSelecionado, setMesSelecionado] = useState(mesInicial);
@@ -103,12 +195,26 @@ export const ArthurView: React.FC = () => {
   const [novaDataReagendamento, setNovaDataReagendamento] = useState(dataInicial);
   const [novoSlotReagendamento, setNovoSlotReagendamento] = useState('');
 
-  // Checa se um slot está indisponível por bloqueio (geral ou c1) ou conflito de agendamento
+  // Mantém seleção sincronizada quando a janela ou consultora mudar
+  useEffect(() => {
+    if (!mesesDisponiveis.some((m) => m.chave === mesSelecionado) && mesInicial) {
+      setMesSelecionado(mesInicial);
+      setDataSelecionada(dataInicial);
+      setSlotSelecionado('');
+    }
+    if (!mesesDisponiveis.some((m) => m.chave === mesReagendamento) && mesInicial) {
+      setMesReagendamento(mesInicial);
+      setNovaDataReagendamento(dataInicial);
+      setNovoSlotReagendamento('');
+    }
+  }, [mesesDisponiveis, mesInicial, dataInicial, mesSelecionado, mesReagendamento]);
+
+  // Checa se um slot está indisponível por bloqueio (geral ou consultora do aluno) ou conflito
   const getMotivoIndisponibilidadeSlot = (data: string, slot: string, ignoreAgId?: string): string | null => {
     const bloqueado = bloqueios.some(
       (b) =>
         b.ativo !== false &&
-        (!b.consultorId || b.consultorId === 'todos' || normalizeConsultorId(b.consultorId) === 'c1') &&
+        (!b.consultorId || b.consultorId === 'todos' || normalizeConsultorId(b.consultorId) === consultorIdAluno) &&
         data >= b.dataInicio &&
         data <= b.dataFim
     );
@@ -118,7 +224,7 @@ export const ArthurView: React.FC = () => {
     const ocupado = agendamentos.some(
       (ag) =>
         ag.id !== ignoreAgId &&
-        normalizeConsultorId(ag.consultorId) === 'c1' &&
+        normalizeConsultorId(ag.consultorId) === consultorIdAluno &&
         ag.data === data &&
         ag.status !== 'reagendado' &&
         ag.status !== 'cancelado' &&
@@ -135,7 +241,7 @@ export const ArthurView: React.FC = () => {
     bloqueios.some(
       (b) =>
         b.ativo !== false &&
-        (!b.consultorId || b.consultorId === 'todos' || normalizeConsultorId(b.consultorId) === 'c1') &&
+        (!b.consultorId || b.consultorId === 'todos' || normalizeConsultorId(b.consultorId) === consultorIdAluno) &&
         data >= b.dataInicio &&
         data <= b.dataFim
     );
@@ -144,32 +250,35 @@ export const ArthurView: React.FC = () => {
   const [showModalCancelar, setShowModalCancelar] = useState(false);
   const [motivoCancelamento, setMotivoCancelamento] = useState('');
 
-  // Dúvidas e Tarefas (persistidas por aluno em localStorage)
+  // Dúvidas
   const [novaPergunta, setNovaPergunta] = useState('');
-  const tarefasStorageKey = `conex_hub_tarefas_${alunoAtivo.id}`;
-  const [tarefasFeitas, setTarefasFeitas] = useState<Record<string, boolean>>(() => {
+
+  // Calculadoras persistidas por aluno em localStorage
+  const calcStorageKey = `conex_hub_calc_${alunoAtivo.id}`;
+  const [calcState, setCalcState] = useState<CalcStorageState>(() => {
     try {
-      const saved = localStorage.getItem(`conex_hub_tarefas_${alunoAtivo.id}`);
-      return saved ? JSON.parse(saved) : {};
+      const saved = localStorage.getItem(`conex_hub_calc_${alunoAtivo.id}`);
+      return saved ? { ...DEFAULT_CALC_STATE, ...JSON.parse(saved) } : DEFAULT_CALC_STATE;
     } catch {
-      return {};
+      return DEFAULT_CALC_STATE;
     }
   });
+  const [avisoMargem, setAvisoMargem] = useState<string | null>(null);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(tarefasStorageKey);
-      setTarefasFeitas(saved ? JSON.parse(saved) : {});
+      const saved = localStorage.getItem(calcStorageKey);
+      setCalcState(saved ? { ...DEFAULT_CALC_STATE, ...JSON.parse(saved) } : DEFAULT_CALC_STATE);
     } catch {
-      setTarefasFeitas({});
+      setCalcState(DEFAULT_CALC_STATE);
     }
-  }, [tarefasStorageKey]);
+  }, [calcStorageKey]);
 
-  const toggleTarefa = (diarioId: string) => {
-    setTarefasFeitas((prev) => {
-      const next = { ...prev, [diarioId]: !prev[diarioId] };
+  const updateCalcField = <K extends keyof CalcStorageState>(key: K, value: CalcStorageState[K]) => {
+    setCalcState((prev) => {
+      const next = { ...prev, [key]: value };
       try {
-        localStorage.setItem(tarefasStorageKey, JSON.stringify(next));
+        localStorage.setItem(calcStorageKey, JSON.stringify(next));
       } catch {
         // ignore storage quota errors
       }
@@ -177,28 +286,32 @@ export const ArthurView: React.FC = () => {
     });
   };
 
-  // Calculadora de Precificação (sanitizada contra negativos e margem >= 95%)
-  const [custoInsumos, setCustoInsumos] = useState<number>(9.5);
-  const [custoEmbalagem, setCustoEmbalagem] = useState<number>(1.8);
-  const [custoFixoUnit, setCustoFixoUnit] = useState<number>(2.2);
-  const [margemDesejada, setMargemDesejada] = useState<number>(35);
-  const [avisoMargem, setAvisoMargem] = useState<string | null>(null);
+  const zerarPrecificacao = () => {
+    setCalcState((prev) => {
+      const next = { ...prev, custoInsumos: 0, custoEmbalagem: 0, custoFixoUnit: 0, margemDesejada: 35 };
+      try { localStorage.setItem(calcStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+    setAvisoMargem(null);
+    toast.success('Calculadora de precificação zerada.');
+  };
 
-  const margemSegura = Math.min(95, Math.max(0, margemDesejada));
-  const custoTotalUnit = Math.max(0, custoInsumos) + Math.max(0, custoEmbalagem) + Math.max(0, custoFixoUnit);
+  const zerarFluxoCaixa = () => {
+    setCalcState((prev) => {
+      const next = { ...prev, vendasPix: 0, vendasDinheiro: 0, vendasCartao: 0, saidaMercado: 0, saidaGas: 0, saidaMoto: 0 };
+      try { localStorage.setItem(calcStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+    toast.success('Fluxo de caixa zerado.');
+  };
+
+  const margemSegura = Math.min(95, Math.max(0, calcState.margemDesejada));
+  const custoTotalUnit = Math.max(0, calcState.custoInsumos) + Math.max(0, calcState.custoEmbalagem) + Math.max(0, calcState.custoFixoUnit);
   const precoSugerido = custoTotalUnit / (1 - margemSegura / 100);
   const lucroLiquidoUnit = precoSugerido - custoTotalUnit;
 
-  // Mini Fluxo de Caixa Diário
-  const [vendasPix, setVendasPix] = useState<number>(198);
-  const [vendasDinheiro, setVendasDinheiro] = useState<number>(110);
-  const [vendasCartao, setVendasCartao] = useState<number>(132);
-  const [saidaMercado, setSaidaMercado] = useState<number>(145);
-  const [saidaGas, setSaidaGas] = useState<number>(40);
-  const [saidaMoto, setSaidaMoto] = useState<number>(35);
-
-  const totalEntradas = Math.max(0, vendasPix) + Math.max(0, vendasDinheiro) + Math.max(0, vendasCartao);
-  const totalSaidas = Math.max(0, saidaMercado) + Math.max(0, saidaGas) + Math.max(0, saidaMoto);
+  const totalEntradas = Math.max(0, calcState.vendasPix) + Math.max(0, calcState.vendasDinheiro) + Math.max(0, calcState.vendasCartao);
+  const totalSaidas = Math.max(0, calcState.saidaMercado) + Math.max(0, calcState.saidaGas) + Math.max(0, calcState.saidaMoto);
   const saldoDia = totalEntradas - totalSaidas;
 
   const handleMudarMes = (chave: string) => {
@@ -220,22 +333,22 @@ export const ArthurView: React.FC = () => {
   };
 
   const handleConfirmarNovoAgendamento = () => {
-    if (!dataSelecionada || !slotSelecionado) return;
+    if (!dataSelecionada || !slotSelecionado || bloqueioAgendamentoPorStatus) return;
     const [hInicio, hFim] = slotSelecionado.split(' às ');
     const res = agendarSessao({
       alunoId: alunoAtivo.id,
-      consultorId: 'c1',
+      consultorId: consultorIdAluno,
       tipo: 'mentoria_2h',
       data: dataSelecionada,
       horarioInicio: hInicio.trim(),
       horarioFim: hFim.trim(),
-      sala: 'Sala 204 - Bloco Empreendedorismo',
+      sala: consultora?.salaPadrao || 'Sala 204 - Bloco Empreendedorismo',
       observacoes: `Agendado pelo mentorado (${alunoAtivo.nome}) no Portal Co.Nexo.`,
     });
     if (res.success) {
       setSlotSelecionado('');
       const info = formatarDataAgenda(dataSelecionada);
-      toast.success(`Sessão agendada para ${info.textoCurto} às ${hInicio.trim()}.`);
+      toast.success(`Sessão agendada com ${consultora?.nome} para ${info.textoCurto} às ${hInicio.trim()}.`);
     } else {
       toast.error(res.message);
     }
@@ -276,7 +389,7 @@ export const ArthurView: React.FC = () => {
   const handleEnviarDuvida = (e: React.FormEvent) => {
     e.preventDefault();
     if (!novaPergunta.trim()) return;
-    enviarDuvida(novaPergunta.trim(), alunoAtivo.id, 'c1');
+    enviarDuvida(novaPergunta.trim(), alunoAtivo.id, consultorIdAluno);
     setNovaPergunta('');
   };
 
@@ -290,7 +403,11 @@ export const ArthurView: React.FC = () => {
     { id: 'proximo', label: 'Agendamento', icon: <CalendarIcon className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'diario', label: 'Minhas Tarefas & PDF', icon: <FileCheck className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'ferramentas', label: 'Ferramentas Práticas', icon: <DollarSign className="w-3.5 h-3.5" strokeWidth={1.75} /> },
-    { id: 'duvidas', label: 'Dúvidas', icon: <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    {
+      id: 'duvidas',
+      label: duvidasRespondidasCount > 0 ? `Dúvidas (${duvidasRespondidasCount})` : 'Dúvidas',
+      icon: <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />,
+    },
     { id: 'materiais', label: 'Materiais', icon: <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} /> },
   ];
 
@@ -301,43 +418,76 @@ export const ArthurView: React.FC = () => {
       <PageHeader
         eyebrow={`Portal do Empreendedor · ${alunoAtivo.negocio} · ${alunoAtivo.trilha || 'Trilha Co.Nexo'}`}
         title={`Olá, ${alunoAtivo.nome.split(' ')[0]}`}
-        description="Acompanhe seus encontros de mentoria, tarefas do diário de bordo, simuladores financeiros e materiais."
+        description={`Mentora vinculada: ${consultora?.nome} (${consultora?.turnoPadrao}) · Acompanhe encontros, tarefas, calculadoras e materiais.`}
       />
 
-      {/* KPIs do Empreendedor */}
+      {/* Banners de Status Especial (Desligado / Concluído) */}
+      {isDesligado && (
+        <div className="p-4 rounded-card bg-danger-bg border border-danger-border flex items-start gap-3 text-xs text-danger-text">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+          <div>
+            <div className="font-semibold">Matrícula desligada por regra de assiduidade</div>
+            <p className="mt-0.5 opacity-90">
+              Você atingiu o limite do programa ({alunoAtivo.totalFaltas}/2 faltas, {alunoAtivo.totalReagendamentos}/3 reagendamentos). Novos agendamentos estão bloqueados — procure a Recepção ou Coordenação SENAC SAJ para orientações.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isConcluido && !isDesligado && (
+        <div className="p-4 rounded-card bg-success-bg border border-success-border flex items-start gap-3 text-xs text-success-text">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+          <div>
+            <div className="font-semibold">Parabéns! Ciclo de 6 encontros concluído ({alunoAtivo.statusPrograma})</div>
+            <p className="mt-0.5 opacity-90">
+              Seu histórico, diagnóstico em PDF, calculadoras e materiais de apoio continuam disponíveis para consulta durante o acompanhamento pós-trilha (30 e 60 dias).
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* KPIs Clicáveis do Empreendedor */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
           label="Progresso na Trilha"
           value={`${alunoAtivo.encontrosRealizados}/6`}
           meta={alunoAtivo.statusPrograma}
+          actionLabel="Ver diário"
           tone="accent"
           icon={<TrendingUp className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('diario')}
         />
         <StatCard
           label="Assiduidade (Faltas)"
           value={`${alunoAtivo.totalFaltas}/2`}
           meta={`Reagendamentos: ${alunoAtivo.totalReagendamentos}/3`}
+          actionLabel="Agenda"
           tone={alunoAtivo.totalFaltas >= 2 ? 'danger' : alunoAtivo.totalFaltas === 1 ? 'warning' : 'success'}
           icon={<ShieldCheck className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('proximo')}
         />
         <StatCard
           label="Situação MEI"
           value={alunoAtivo.statusMei === 'MEI Aberto e Ativo' ? 'Ativo' : 'Em Evolução'}
           meta={alunoAtivo.statusMei}
+          actionLabel="Ferramentas"
           tone={alunoAtivo.statusMei === 'MEI Aberto e Ativo' ? 'success' : 'neutral'}
           icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('ferramentas')}
         />
         <StatCard
           label="Materiais Disponíveis"
           value={materiaisDoAluno.length}
           meta={`${meusDiarios.length} registro(s) no diário`}
+          actionLabel="Abrir"
           tone="neutral"
           icon={<BookOpen className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('materiais')}
         />
       </div>
 
-      {/* Abas */}
-      <div className="border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
+      {/* Abas visíveis apenas no mobile (no desktop a Sidebar já exibe a navegação sem redundância) */}
+      <div className="md:hidden border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
         {tabs.map((t) => {
           const active = tabAtiva === t.id;
           return (
@@ -362,92 +512,134 @@ export const ArthurView: React.FC = () => {
       {/* ABA 1: AGENDAMENTO */}
       {(tabAtiva === 'proximo' || tabAtiva === 'agendamento') && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <Card className="lg:col-span-5 h-fit">
-            <CardHeader>
-              <div>
-                <CardTitle>Próximo Encontro Agendado</CardTitle>
-                <CardDescription>Confirme sua presença ou gerencie reagendamento.</CardDescription>
-              </div>
-              {proximoAgendamento && (
-                <Badge variant={proximoAgendamento.status === 'confirmado' ? 'success' : 'warning'} dot>
-                  {proximoAgendamento.status === 'confirmado' ? 'Confirmado' : 'Pendente'}
-                </Badge>
-              )}
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {proximoAgendamento ? (
-                <>
-                  <div className="p-3.5 rounded-card bg-subtle/50 border border-border-subtle space-y-2 text-xs tabular-nums">
-                    <div className="flex items-start justify-between gap-4">
-                      <span className="text-foreground-muted flex items-center gap-1.5 shrink-0">
-                        <CalendarIcon className="w-3.5 h-3.5" strokeWidth={1.75} /> Data
-                      </span>
-                      <span className="font-medium text-foreground text-right">
-                        {formatarDataAgenda(proximoAgendamento.data).textoCompleto}
-                      </span>
+          <div className="lg:col-span-5 space-y-4">
+            <Card className="h-fit">
+              <CardHeader>
+                <div>
+                  <CardTitle>Próximo Encontro Agendado</CardTitle>
+                  <CardDescription>Confirme sua presença ou gerencie reagendamento.</CardDescription>
+                </div>
+                {proximoAgendamento && (
+                  <Badge variant={proximoAgendamento.status === 'confirmado' ? 'success' : 'warning'} dot>
+                    {proximoAgendamento.status === 'confirmado' ? 'Confirmado' : 'Pendente'}
+                  </Badge>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {proximoAgendamento ? (
+                  <>
+                    <div className="p-3.5 rounded-card bg-subtle/50 border border-border-subtle space-y-2 text-xs tabular-nums">
+                      <div className="flex items-start justify-between gap-4">
+                        <span className="text-foreground-muted flex items-center gap-1.5 shrink-0">
+                          <CalendarIcon className="w-3.5 h-3.5" strokeWidth={1.75} /> Data
+                        </span>
+                        <span className="font-medium text-foreground text-right">
+                          {formatarDataAgenda(proximoAgendamento.data).textoCompleto}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-foreground-muted flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5" strokeWidth={1.75} /> Horário
+                        </span>
+                        <span className="font-mono font-medium text-foreground">
+                          {proximoAgendamento.horarioInicio} às {proximoAgendamento.horarioFim}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-foreground-muted flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5" strokeWidth={1.75} /> Local
+                        </span>
+                        <span className="font-medium text-foreground truncate">{proximoAgendamento.sala}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-foreground-muted">Mentora</span>
+                        <span className="font-medium text-foreground">{consultora?.nome}</span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-foreground-muted flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" strokeWidth={1.75} /> Horário
-                      </span>
-                      <span className="font-mono font-medium text-foreground">
-                        {proximoAgendamento.horarioInicio} às {proximoAgendamento.horarioFim}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-foreground-muted flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5" strokeWidth={1.75} /> Local
-                      </span>
-                      <span className="font-medium text-foreground truncate">{proximoAgendamento.sala}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-foreground-muted">Mentora</span>
-                      <span className="font-medium text-foreground">{consultora?.nome}</span>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-col gap-2">
-                    {proximoAgendamento.status !== 'confirmado' && (
-                      <Button variant="primary" size="sm" className="w-full" onClick={handleConfirmarPresenca}>
-                        <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        Confirmar Presença
-                      </Button>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button variant="outline" size="sm" onClick={() => setShowModalReagendar(true)}>
-                        <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        Reagendar
-                      </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        disabled={atingiuLimiteCancelamento}
-                        onClick={() => setShowModalCancelar(true)}
-                      >
-                        <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        Cancelar
-                      </Button>
+                    <div className="flex flex-col gap-2">
+                      {proximoAgendamento.status !== 'confirmado' && (
+                        <Button variant="primary" size="sm" className="w-full" onClick={handleConfirmarPresenca}>
+                          <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          Confirmar Presença
+                        </Button>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button variant="outline" size="sm" disabled={isDesligado} onClick={() => setShowModalReagendar(true)}>
+                          <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          Reagendar
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={atingiuLimiteCancelamento || isDesligado}
+                          onClick={() => setShowModalCancelar(true)}
+                        >
+                          <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          Cancelar
+                        </Button>
+                      </div>
                     </div>
+                  </>
+                ) : (
+                  <EmptyState
+                    title="Nenhum encontro agendado"
+                    description={
+                      bloqueioAgendamentoPorStatus
+                        ? 'Não há novos encontros ativos para este ciclo.'
+                        : 'Escolha uma data e horário disponível ao lado para marcar sua próxima mentoria.'
+                    }
+                  />
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Lista de demais sessões futuras da trilha (Bloco 6) */}
+            {outrosAgendamentosFuturos.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Meus Próximos Encontros ({outrosAgendamentosFuturos.length})</CardTitle>
+                    <CardDescription>Demais datas já reservadas na sua trilha.</CardDescription>
                   </div>
-                </>
-              ) : (
-                <EmptyState
-                  title="Nenhum encontro agendado"
-                  description="Escolha uma data e horário disponível ao lado para marcar sua próxima mentoria."
-                />
-              )}
-            </CardContent>
-          </Card>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <div className="divide-y divide-border-subtle">
+                    {outrosAgendamentosFuturos.map((ag) => (
+                      <div key={ag.id} className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs tabular-nums">
+                        <div className="min-w-0">
+                          <div className="font-medium text-foreground">
+                            {formatarDataAgenda(ag.data).textoCurto} · {ag.horarioInicio}–{ag.horarioFim}
+                          </div>
+                          <div className="text-[11px] text-foreground-muted truncate">{ag.sala}</div>
+                        </div>
+                        <Badge variant={ag.status === 'confirmado' ? 'success' : 'neutral'}>
+                          {formatarStatusAgendamento(ag.status)}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </div>
 
           {/* Seletor de Novo Agendamento */}
-          <Card className="lg:col-span-7">
+          <Card className="lg:col-span-7 h-fit">
             <CardHeader className="flex-col sm:flex-row sm:items-center">
               <div>
                 <CardTitle>Agendar Nova Sessão de Mentoria</CardTitle>
-                <CardDescription>Selecione mês, dia disponível e horário com sua consultora.</CardDescription>
+                <CardDescription>
+                  Agenda de {consultora?.nome} ({consultora?.turnoPadrao}) · Janela aberta até {gradeAbertaAte}.
+                </CardDescription>
               </div>
               <div className="w-full sm:w-44 shrink-0">
-                <Select value={mesSelecionado} onChange={(e) => handleMudarMes(e.target.value)} className="h-8">
+                <Select
+                  value={mesSelecionado}
+                  onChange={(e) => handleMudarMes(e.target.value)}
+                  disabled={bloqueioAgendamentoPorStatus}
+                  className="h-8"
+                >
                   {mesesDisponiveis.map((m) => (
                     <option key={m.chave} value={m.chave}>{m.nome}</option>
                   ))}
@@ -455,74 +647,87 @@ export const ArthurView: React.FC = () => {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div>
-                <Label>Dias disponíveis</Label>
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 tabular-nums">
-                  {diasDoMesAtual.map((d) => {
-                    const selected = dataSelecionada === d.data;
-                    const bloqueado = isDiaBloqueado(d.data);
-                    return (
-                      <button
-                        key={d.data}
-                        type="button"
-                        onClick={() => {
-                          setDataSelecionada(d.data);
-                          setSlotSelecionado('');
-                        }}
-                        className={cn(
-                          'p-2.5 rounded-control border text-center transition-colors cursor-pointer',
-                          selected
-                            ? 'border-accent bg-accent text-accent-foreground'
-                            : bloqueado
-                            ? 'border-border-subtle bg-subtle/60 text-foreground-muted opacity-60'
-                            : 'border-border-subtle bg-surface hover:border-border-strong'
-                        )}
-                        title={bloqueado ? 'Data com bloqueio na agenda' : undefined}
-                      >
-                        <div className="text-[10px] uppercase opacity-80">{d.diaSemana}</div>
-                        <div className="text-base font-semibold">{d.diaNum}</div>
-                        <div className="text-[10px] opacity-80">{bloqueado ? 'Bloq.' : d.mesAbrev}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {diaSelObj && (
-                <div>
-                  <Label>Horários disponíveis</Label>
-                  <div className="flex flex-wrap gap-2 tabular-nums">
-                    {diaSelObj.slots.map((slot) => {
-                      const motivoIndisp = getMotivoIndisponibilidadeSlot(diaSelObj.data, slot);
-                      const indisp = motivoIndisp !== null;
-                      return (
-                        <Button
-                          key={slot}
-                          variant={slotSelecionado === slot && !indisp ? 'primary' : 'outline'}
-                          size="sm"
-                          disabled={indisp}
-                          title={indisp ? `Horário indisponível (${motivoIndisp})` : undefined}
-                          onClick={() => setSlotSelecionado(slot)}
-                        >
-                          <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          {slot} {indisp ? `(${motivoIndisp})` : ''}
-                        </Button>
-                      );
-                    })}
+              {bloqueioAgendamentoPorStatus ? (
+                <EmptyState
+                  title={isDesligado ? 'Agendamento indisponível' : 'Trilha finalizada'}
+                  description={
+                    isDesligado
+                      ? 'Regularize sua matrícula junto à Recepção SENAC SAJ para voltar a agendar.'
+                      : 'Você já concluiu os 6 encontros previstos no programa Co.Nexo.'
+                  }
+                />
+              ) : (
+                <>
+                  <div>
+                    <Label>Dias disponíveis</Label>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 tabular-nums">
+                      {diasDoMesAtual.map((d) => {
+                        const selected = dataSelecionada === d.data;
+                        const bloqueado = isDiaBloqueado(d.data);
+                        return (
+                          <button
+                            key={d.data}
+                            type="button"
+                            onClick={() => {
+                              setDataSelecionada(d.data);
+                              setSlotSelecionado('');
+                            }}
+                            className={cn(
+                              'p-2.5 rounded-control border text-center transition-colors cursor-pointer',
+                              selected
+                                ? 'border-accent bg-accent text-accent-foreground'
+                                : bloqueado
+                                ? 'border-border-subtle bg-subtle/60 text-foreground-muted opacity-60'
+                                : 'border-border-subtle bg-surface hover:border-border-strong'
+                            )}
+                            title={bloqueado ? 'Data com bloqueio na agenda' : undefined}
+                          >
+                            <div className="text-[10px] uppercase opacity-80">{d.diaSemana}</div>
+                            <div className="text-base font-semibold">{d.diaNum}</div>
+                            <div className="text-[10px] opacity-80">{bloqueado ? 'Bloq.' : d.mesAbrev}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
 
-              <div className="pt-2 border-t border-border-subtle flex justify-end">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={!slotSelecionado}
-                  onClick={handleConfirmarNovoAgendamento}
-                >
-                  Confirmar Agendamento
-                </Button>
-              </div>
+                  {diaSelObj && (
+                    <div>
+                      <Label>Horários disponíveis ({consultora?.nome})</Label>
+                      <div className="flex flex-wrap gap-2 tabular-nums">
+                        {diaSelObj.slots.map((slot) => {
+                          const motivoIndisp = getMotivoIndisponibilidadeSlot(diaSelObj.data, slot);
+                          const indisp = motivoIndisp !== null;
+                          return (
+                            <Button
+                              key={slot}
+                              variant={slotSelecionado === slot && !indisp ? 'primary' : 'outline'}
+                              size="sm"
+                              disabled={indisp}
+                              title={indisp ? `Horário indisponível (${motivoIndisp})` : undefined}
+                              onClick={() => setSlotSelecionado(slot)}
+                            >
+                              <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              {slot} {indisp ? `(${motivoIndisp})` : ''}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-border-subtle flex justify-end">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={!slotSelecionado}
+                      onClick={handleConfirmarNovoAgendamento}
+                    >
+                      Confirmar Agendamento
+                    </Button>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -531,7 +736,7 @@ export const ArthurView: React.FC = () => {
       {/* ABA 2: TAREFAS & PDF */}
       {tabAtiva === 'diario' && (
         <div className="space-y-4">
-          {alunoAtivo.diagnosticoPdf && (
+          {alunoAtivo.diagnosticoPdf ? (
             <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="p-2 rounded-control bg-accent-soft text-accent-soft-text border border-accent-soft-border shrink-0">
@@ -553,13 +758,25 @@ export const ArthurView: React.FC = () => {
                 Baixar PDF
               </a>
             </Card>
+          ) : (
+            <Card className="p-4 flex items-center gap-3 bg-subtle/30">
+              <div className="p-2 rounded-control bg-subtle text-foreground-muted border border-border-subtle shrink-0">
+                <FileText className="w-4 h-4" strokeWidth={1.75} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-foreground">Diagnóstico em PDF ainda não anexado</div>
+                <div className="text-[11px] text-foreground-muted">
+                  Assim que {consultora?.nome} concluir e anexar seu diagnóstico inicial, o PDF aparecerá aqui para download.
+                </div>
+              </div>
+            </Card>
           )}
 
           <Card>
             <CardHeader>
               <div>
                 <CardTitle>Meu Diário de Bordo &amp; Tarefas ({meusDiarios.length})</CardTitle>
-                <CardDescription>Marque suas tarefas práticas conforme concluir cada etapa.</CardDescription>
+                <CardDescription>Marque suas tarefas práticas — sua mentora acompanha o progresso em tempo real.</CardDescription>
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -567,14 +784,14 @@ export const ArthurView: React.FC = () => {
                 <EmptyState title="Nenhum registro disponível ainda" description="Após sua primeira mentoria, as orientações e tarefas aparecerão aqui." />
               ) : (
                 meusDiarios.map((d) => {
-                  const concluida = !!tarefasFeitas[d.id];
+                  const concluida = d.tarefaStatusAnterior === 'cumprida';
                   return (
                     <div key={d.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 space-y-2.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <Badge variant="accent">
                           {d.numeroEncontro === 0 ? 'Triagem' : `Encontro ${d.numeroEncontro}`}
                         </Badge>
-                        <span className="font-mono text-[11px] text-foreground-muted tabular-nums">{d.data}</span>
+                        <span className="font-mono text-[11px] text-foreground-muted tabular-nums">{formatarDataBR(d.data)}</span>
                       </div>
                       <p className="text-foreground leading-relaxed">{d.diagnosticoResumo}</p>
                       {d.orientacoesPrestadas && (
@@ -585,7 +802,10 @@ export const ArthurView: React.FC = () => {
                           <input
                             type="checkbox"
                             checked={concluida}
-                            onChange={() => toggleTarefa(d.id)}
+                            onChange={() => {
+                              alternarStatusTarefaDiario(d.id, !concluida);
+                              toast.success(!concluida ? 'Tarefa marcada como concluída!' : 'Tarefa marcada como pendente.');
+                            }}
                             className="mt-0.5 accent-accent"
                           />
                           <span className={cn(concluida && 'line-through text-foreground-muted')}>
@@ -610,23 +830,29 @@ export const ArthurView: React.FC = () => {
             <CardHeader>
               <div>
                 <CardTitle>Calculadora de Precificação</CardTitle>
-                <CardDescription>Defina preço de venda e margem líquida por unidade.</CardDescription>
+                <CardDescription>Defina preço de venda e margem líquida por unidade (salvo automaticamente).</CardDescription>
               </div>
-              <Calculator className="w-4 h-4 text-foreground-muted" strokeWidth={1.75} />
+              <div className="flex items-center gap-1.5">
+                <Button variant="ghost" size="xs" onClick={zerarPrecificacao} title="Zerar calculadora">
+                  <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Zerar
+                </Button>
+                <Calculator className="w-4 h-4 text-foreground-muted" strokeWidth={1.75} />
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label>Custo de Insumos (R$)</Label>
-                  <Input type="number" min={0} step="0.1" value={custoInsumos} onChange={(e) => setCustoInsumos(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Input type="number" min={0} step="0.1" value={calcState.custoInsumos} onChange={(e) => updateCalcField('custoInsumos', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
-                  <Label>Embalagem (R$)</Label>
-                  <Input type="number" min={0} step="0.1" value={custoEmbalagem} onChange={(e) => setCustoEmbalagem(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Label>Embalagem / Material (R$)</Label>
+                  <Input type="number" min={0} step="0.1" value={calcState.custoEmbalagem} onChange={(e) => updateCalcField('custoEmbalagem', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
                   <Label>Custo Fixo Rateado (R$)</Label>
-                  <Input type="number" min={0} step="0.1" value={custoFixoUnit} onChange={(e) => setCustoFixoUnit(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Input type="number" min={0} step="0.1" value={calcState.custoFixoUnit} onChange={(e) => updateCalcField('custoFixoUnit', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
                   <Label>Margem Desejada (%)</Label>
@@ -634,20 +860,20 @@ export const ArthurView: React.FC = () => {
                     type="number"
                     min={0}
                     max={95}
-                    value={margemDesejada}
+                    value={calcState.margemDesejada}
                     onChange={(e) => {
                       const raw = Number(e.target.value);
                       if (Number.isNaN(raw)) {
-                        setMargemDesejada(0);
+                        updateCalcField('margemDesejada', 0);
                         setAvisoMargem(null);
                         return;
                       }
                       if (raw < 0 || raw > 95) {
                         setAvisoMargem('A margem deve ficar entre 0% e 95%. Valor ajustado automaticamente.');
-                        setMargemDesejada(Math.min(95, Math.max(0, raw)));
+                        updateCalcField('margemDesejada', Math.min(95, Math.max(0, raw)));
                       } else {
                         setAvisoMargem(null);
-                        setMargemDesejada(raw);
+                        updateCalcField('margemDesejada', raw);
                       }
                     }}
                     className="tabular-nums"
@@ -682,35 +908,41 @@ export const ArthurView: React.FC = () => {
             <CardHeader>
               <div>
                 <CardTitle>Fluxo de Caixa Diário</CardTitle>
-                <CardDescription>Acompanhe entradas, saídas e saldo líquido do dia.</CardDescription>
+                <CardDescription>Acompanhe entradas, saídas e saldo líquido do dia (salvo automaticamente).</CardDescription>
               </div>
-              <DollarSign className="w-4 h-4 text-foreground-muted" strokeWidth={1.75} />
+              <div className="flex items-center gap-1.5">
+                <Button variant="ghost" size="xs" onClick={zerarFluxoCaixa} title="Zerar fluxo de caixa">
+                  <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Zerar
+                </Button>
+                <DollarSign className="w-4 h-4 text-foreground-muted" strokeWidth={1.75} />
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <Label>Pix (R$)</Label>
-                  <Input type="number" min={0} value={vendasPix} onChange={(e) => setVendasPix(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Input type="number" min={0} value={calcState.vendasPix} onChange={(e) => updateCalcField('vendasPix', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
                   <Label>Dinheiro (R$)</Label>
-                  <Input type="number" min={0} value={vendasDinheiro} onChange={(e) => setVendasDinheiro(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Input type="number" min={0} value={calcState.vendasDinheiro} onChange={(e) => updateCalcField('vendasDinheiro', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
                   <Label>Cartão (R$)</Label>
-                  <Input type="number" min={0} value={vendasCartao} onChange={(e) => setVendasCartao(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Input type="number" min={0} value={calcState.vendasCartao} onChange={(e) => updateCalcField('vendasCartao', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
-                  <Label>Insumos (R$)</Label>
-                  <Input type="number" min={0} value={saidaMercado} onChange={(e) => setSaidaMercado(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Label>Insumos / Compras</Label>
+                  <Input type="number" min={0} value={calcState.saidaMercado} onChange={(e) => updateCalcField('saidaMercado', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
-                  <Label>Gás / Energia</Label>
-                  <Input type="number" min={0} value={saidaGas} onChange={(e) => setSaidaGas(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Label>Contas / Energia</Label>
+                  <Input type="number" min={0} value={calcState.saidaGas} onChange={(e) => updateCalcField('saidaGas', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
                 <div>
-                  <Label>Entregas (R$)</Label>
-                  <Input type="number" min={0} value={saidaMoto} onChange={(e) => setSaidaMoto(Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
+                  <Label>Entregas / Outros</Label>
+                  <Input type="number" min={0} value={calcState.saidaMoto} onChange={(e) => updateCalcField('saidaMoto', Math.max(0, Number(e.target.value) || 0))} className="tabular-nums" />
                 </div>
               </div>
 
@@ -741,8 +973,8 @@ export const ArthurView: React.FC = () => {
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Enviar Nova Dúvida para a Consultora</CardTitle>
-                <CardDescription>Tire dúvidas rápidas sobre sua tarefa ou operação do negócio.</CardDescription>
+                <CardTitle>Enviar Nova Dúvida para {consultora?.nome}</CardTitle>
+                <CardDescription>Tire dúvidas rápidas sobre sua tarefa ou operação do negócio entre os encontros.</CardDescription>
               </div>
             </CardHeader>
             <CardContent>
@@ -750,7 +982,7 @@ export const ArthurView: React.FC = () => {
                 <Input
                   value={novaPergunta}
                   onChange={(e) => setNovaPergunta(e.target.value)}
-                  placeholder="Escreva sua dúvida para a mentora..."
+                  placeholder={`Escreva sua dúvida para ${consultora?.nome}...`}
                   className="flex-1"
                 />
                 <Button type="submit" variant="primary" size="md">
@@ -772,7 +1004,7 @@ export const ArthurView: React.FC = () => {
                 minhasDuvidas.map((d) => (
                   <div key={d.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-foreground-muted tabular-nums">{d.criadaEm}</span>
+                      <span className="text-[11px] text-foreground-muted tabular-nums">{formatarDataBR(d.criadaEm)}</span>
                       <Badge variant={d.status === 'respondida' ? 'success' : 'warning'} dot>
                         {d.status === 'respondida' ? 'Respondida' : 'Aguardando'}
                       </Badge>
@@ -794,53 +1026,76 @@ export const ArthurView: React.FC = () => {
       {/* ABA 5: MATERIAIS */}
       {tabAtiva === 'materiais' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
             <div>
-              <CardTitle>Materiais de Apoio ({materiaisDoAluno.length})</CardTitle>
+              <CardTitle>Materiais de Apoio ({materiaisFiltrados.length})</CardTitle>
               <CardDescription>Recursos selecionados pela equipe Co.Nexo SENAC SAJ.</CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['todas', 'Gestão Financeira', 'Vendas & Clientes', 'Formalização MEI', 'Controles Diários'] as const).map((cat) => (
+                <Button
+                  key={cat}
+                  variant={filtroCategoriaMaterial === cat ? 'primary' : 'outline'}
+                  size="xs"
+                  onClick={() => setFiltroCategoriaMaterial(cat)}
+                >
+                  {cat === 'todas' ? 'Todas' : cat}
+                </Button>
+              ))}
             </div>
           </CardHeader>
           <CardContent>
-            {materiaisDoAluno.length === 0 ? (
-              <EmptyState title="Nenhum material disponível" description="Novos guias e planilhas aparecerão aqui assim que publicados." />
+            {materiaisFiltrados.length === 0 ? (
+              <EmptyState title="Nenhum material nesta categoria" description="Selecione outra categoria ou aguarde novos guias da sua mentora." />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {materiaisDoAluno.map((m) => (
-                  <div key={m.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 flex flex-col justify-between gap-3">
-                    <div>
-                      <Badge variant="neutral">{m.categoria}</Badge>
-                      <h4 className="text-sm font-semibold text-foreground mt-2">{m.titulo}</h4>
-                      <p className="text-xs text-foreground-secondary mt-1">{m.descricao}</p>
+                {materiaisFiltrados.map((m) => {
+                  const isExclusivo = m.destinatarioAlunoId === alunoAtivo.id;
+                  return (
+                    <div key={m.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <Badge variant="neutral">{m.categoria}</Badge>
+                          {isExclusivo && (
+                            <Badge variant="accent">
+                              <Sparkles className="w-3 h-3 mr-1 inline" strokeWidth={1.75} />
+                              Exclusivo para você
+                            </Badge>
+                          )}
+                        </div>
+                        <h4 className="text-sm font-semibold text-foreground mt-2">{m.titulo}</h4>
+                        <p className="text-xs text-foreground-secondary mt-1">{m.descricao}</p>
+                      </div>
+                      <div className="pt-2 border-t border-border-subtle flex items-center justify-between text-[11px] text-foreground-muted gap-2">
+                        <span className="shrink-0">Por {m.adicionadoPor}</span>
+                        {/^https?:\/\/|^www\./i.test(m.linkOuTexto.trim()) ? (
+                          <a
+                            href={/^https?:\/\//i.test(m.linkOuTexto.trim()) ? m.linkOuTexto.trim() : `https://${m.linkOuTexto.trim()}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-accent-soft-text hover:underline font-medium truncate max-w-[200px]"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                            <span className="truncate">{m.linkOuTexto}</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(m.linkOuTexto);
+                              toast.success('Conteúdo copiado para a área de transferência!');
+                            }}
+                            className="inline-flex items-center gap-1 text-accent-soft-text hover:underline font-medium truncate max-w-[200px] cursor-pointer"
+                            title="Clique para copiar"
+                          >
+                            <Copy className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                            <span className="truncate">{m.linkOuTexto}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="pt-2 border-t border-border-subtle flex items-center justify-between text-[11px] text-foreground-muted gap-2">
-                      <span className="shrink-0">Por {m.adicionadoPor}</span>
-                      {/^https?:\/\/|^www\./i.test(m.linkOuTexto.trim()) ? (
-                        <a
-                          href={/^https?:\/\//i.test(m.linkOuTexto.trim()) ? m.linkOuTexto.trim() : `https://${m.linkOuTexto.trim()}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-accent-soft-text hover:underline font-medium truncate max-w-[200px]"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-                          <span className="truncate">{m.linkOuTexto}</span>
-                        </a>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(m.linkOuTexto);
-                            toast.success('Conteúdo copiado para a área de transferência!');
-                          }}
-                          className="inline-flex items-center gap-1 text-accent-soft-text hover:underline font-medium truncate max-w-[200px] cursor-pointer"
-                          title="Clique para copiar"
-                        >
-                          <Copy className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-                          <span className="truncate">{m.linkOuTexto}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>

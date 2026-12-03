@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp, normalizeConsultorId } from '../context/AppContext';
 import { StatusMEI } from '../types';
 import { formatarDataAgenda } from '../utils/dateUtils';
@@ -6,11 +6,11 @@ import {
   Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle,
   Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard, Textarea
 } from '../components/ui';
-import { cn, formatarStatusAgendamento } from '../lib/utils';
+import { cn, formatarStatusAgendamento, formatarDataBR, formatarTipoSessao } from '../lib/utils';
 import {
   BookOpen, Calendar, CheckCircle2, FileText, Send,
   HelpCircle, FileUp, Download, Check, X, Award,
-  Users, Plus, ExternalLink, Clock, Copy
+  Users, Plus, ExternalLink, Clock, Copy, Info
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -32,36 +32,56 @@ export const AlineView: React.FC = () => {
     ? 'Modelo de Negócios, Validação e Vendas'
     : 'Finanças, Custos e Precificação';
 
-  // Formulário Diário de Bordo
-  const [novoEncontroNum, setNovoEncontroNum] = useState<number>(1);
+  const alunoAtual = alunos.find((a) => a.id === selectedAlunoId) || alunos[0] || null;
+  const diariosDoAluno = alunoAtual ? diarios.filter((d) => d.alunoId === alunoAtual.id) : [];
+  const jaTemTriagem = diariosDoAluno.some((d) => d.numeroEncontro === 0);
+
+  // Formulário Diário de Bordo (sincronizado automaticamente ao trocar de aluno)
+  const [novoEncontroNum, setNovoEncontroNum] = useState<number>(() =>
+    alunoAtual ? Math.min(6, Math.max(1, alunoAtual.encontrosRealizados + 1)) : 1
+  );
   const [novoDiagnostico, setNovoDiagnostico] = useState('');
   const [novasOrientacoes, setNovasOrientacoes] = useState('');
   const [novaTarefa, setNovaTarefa] = useState('');
   const [statusTarefaAnt, setStatusTarefaAnt] = useState<'cumprida' | 'em_andamento' | 'pendente'>('cumprida');
-  const [novoStatusMei, setNovoStatusMei] = useState<StatusMEI>('Informal / Sem CNPJ');
+  const [novoStatusMei, setNovoStatusMei] = useState<StatusMEI>(
+    alunoAtual?.statusMei || 'Informal / Sem CNPJ'
+  );
   const [novosPassos, setNovosPassos] = useState('');
 
-  // Métricas de Saída (E6)
-  const [fatInicial, setFatInicial] = useState('R$ 2.400,00 / mês');
-  const [fatFinal, setFatFinal] = useState('R$ 4.850,00 / mês');
-  const [meiFinal, setMeiFinal] = useState(true);
-  const [lucroFinal, setLucroFinal] = useState('Margem passou de 12% para 34%');
+  // Métricas de Saída (E6) — iniciam vazias (sem dados fictícios pré-preenchidos)
+  const [fatInicial, setFatInicial] = useState('');
+  const [fatFinal, setFatFinal] = useState('');
+  const [lucroFinal, setLucroFinal] = useState('');
 
-  // Upload PDF Diagnóstico
+  // Sincroniza Status MEI e número sugerido do encontro sempre que o aluno selecionado mudar
+  useEffect(() => {
+    if (alunoAtual) {
+      setNovoStatusMei(alunoAtual.statusMei || 'Informal / Sem CNPJ');
+      setNovoEncontroNum(Math.min(6, Math.max(1, alunoAtual.encontrosRealizados + 1)));
+    }
+  }, [alunoAtual?.id, alunoAtual?.statusMei, alunoAtual?.encontrosRealizados]);
+
+  // Upload PDF Diagnóstico (exige seleção de arquivo real)
   const [modalUploadPdf, setModalUploadPdf] = useState(false);
-  const [pdfNome, setPdfNome] = useState('Diagnostico_Inicial_Conexo.pdf');
-  const [pdfTamanho, setPdfTamanho] = useState('2.4 MB');
+  const [pdfNome, setPdfNome] = useState('');
+  const [pdfTamanho, setPdfTamanho] = useState('');
   const [pdfDataUrl, setPdfDataUrl] = useState('');
   const [isDraggingPdf, setIsDraggingPdf] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Entrevista de Triagem
-  const [triagemRamo, setTriagemRamo] = useState('Alimentação / Gastronomia');
-  const [triagemTempoNegocio, setTriagemTempoNegocio] = useState('1 ano e meio');
-  const [triagemContasSeparadas, setTriagemContasSeparadas] = useState('Não (mistura conta pessoal e negócio)');
-  const [triagemMaiorDor, setTriagemMaiorDor] = useState('Dificuldade em formar preço e controlar caixa');
-  const [triagemExpectativa, setTriagemExpectativa] = useState('Organizar finanças, definir pró-labore e formalizar MEI');
-  const [triagemEncaminhamento, setTriagemEncaminhamento] = useState('Apto para Trilha de 6 Encontros Co.Nexo');
+  // Entrevista de Triagem (inicia vazia para evitar salvamento acidental de texto fictício)
+  const [triagemRamo, setTriagemRamo] = useState('');
+  const [triagemTempoNegocio, setTriagemTempoNegocio] = useState('');
+  const [triagemContasSeparadas, setTriagemContasSeparadas] = useState('');
+  const [triagemMaiorDor, setTriagemMaiorDor] = useState('');
+  const [triagemExpectativa, setTriagemExpectativa] = useState('');
+  const [triagemEncaminhamento, setTriagemEncaminhamento] = useState('');
+
+  // Filtros de Grade, Dúvidas e Materiais
+  const [filtroGrade, setFiltroGrade] = useState<'todas' | 'pendentes' | 'finalizadas'>('todas');
+  const [filtroDuvidas, setFiltroDuvidas] = useState<'todas' | 'abertas' | 'respondidas'>('todas');
+  const [filtroCategoriaMaterial, setFiltroCategoriaMaterial] = useState<string>('todas');
 
   // Dúvidas
   const [respostaTexto, setRespostaTexto] = useState<Record<string, string>>({});
@@ -74,12 +94,46 @@ export const AlineView: React.FC = () => {
   const [novoMatLink, setNovoMatLink] = useState('');
   const [novoMatDestinatarioId, setNovoMatDestinatarioId] = useState<string>('todos');
 
-  const alunoAtual = alunos.find((a) => a.id === selectedAlunoId) || alunos[0] || null;
-  const diariosDoAluno = alunoAtual ? diarios.filter((d) => d.alunoId === alunoAtual.id) : [];
+  const meusAgendamentos = useMemo(() => {
+    const lista = agendamentos.filter((a) => normalizeConsultorId(a.consultorId) === consultorIdAtivo);
+    const isPendente = (st: string) => st === 'agendado' || st === 'confirmado';
+    return [...lista].sort((a, b) => {
+      const aPend = isPendente(a.status);
+      const bPend = isPendente(b.status);
+      if (aPend && !bPend) return -1;
+      if (!aPend && bPend) return 1;
+      const keyA = `${a.data}T${a.horarioInicio}`;
+      const keyB = `${b.data}T${b.horarioInicio}`;
+      return aPend ? keyA.localeCompare(keyB) : keyB.localeCompare(keyA);
+    });
+  }, [agendamentos, consultorIdAtivo]);
 
-  const meusAgendamentos = agendamentos.filter((a) => normalizeConsultorId(a.consultorId) === consultorIdAtivo);
+  const gradePendentesCount = meusAgendamentos.filter((a) => a.status === 'agendado' || a.status === 'confirmado').length;
+  const gradeFinalizadasCount = meusAgendamentos.length - gradePendentesCount;
+
+  const agendamentosFiltradosGrade = meusAgendamentos.filter((ag) => {
+    const isPend = ag.status === 'agendado' || ag.status === 'confirmado';
+    if (filtroGrade === 'pendentes') return isPend;
+    if (filtroGrade === 'finalizadas') return !isPend;
+    return true;
+  });
+
   const minhasSessoesRealizadas = meusAgendamentos.filter((a) => a.status === 'realizado');
-  const duvidasPendentes = duvidas.filter((d) => normalizeConsultorId(d.consultorId) === consultorIdAtivo || !d.resposta);
+
+  // Isolamento estrito de dúvidas por consultora (sem vazamento entre Aline e Laize)
+  const minhasDuvidas = duvidas.filter((d) => normalizeConsultorId(d.consultorId) === consultorIdAtivo);
+  const duvidasAbertasCount = minhasDuvidas.filter((d) => d.status === 'aberta').length;
+  const duvidasRespondidasCount = minhasDuvidas.filter((d) => d.status === 'respondida').length;
+
+  const duvidasFiltradas = minhasDuvidas.filter((d) => {
+    if (filtroDuvidas === 'abertas') return d.status === 'aberta';
+    if (filtroDuvidas === 'respondidas') return d.status === 'respondida';
+    return true;
+  });
+
+  const materiaisFiltrados = materiais.filter(
+    (m) => filtroCategoriaMaterial === 'todas' || m.categoria === filtroCategoriaMaterial
+  );
 
   const alunoIdsConsultora = Array.from(new Set(meusAgendamentos.map((a) => a.alunoId)));
   const meusAlunos = alunos.filter((a) => alunoIdsConsultora.includes(a.id) || a.id === selectedAlunoId);
@@ -95,7 +149,16 @@ export const AlineView: React.FC = () => {
 
   const meusDiarios = diarios.filter((d) => normalizeConsultorId(d.consultorId) === consultorIdAtivo);
   const tarefasCumpridasCount = meusDiarios.filter((d) => d.tarefaStatusAnterior === 'cumprida').length;
-  const taxaTarefas = meusDiarios.length > 0 ? Math.round((tarefasCumpridasCount / meusDiarios.length) * 100) : 85;
+  const taxaTarefasLabel = meusDiarios.length > 0
+    ? `${Math.round((tarefasCumpridasCount / meusDiarios.length) * 100)}%`
+    : '—';
+
+  const resetPdfModal = () => {
+    setPdfNome('');
+    setPdfTamanho('');
+    setPdfDataUrl('');
+    setIsDraggingPdf(false);
+  };
 
   const processPdfFile = (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
@@ -106,7 +169,7 @@ export const AlineView: React.FC = () => {
     const sizeStr =
       file.size > 1024 * 1024
         ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-        : `${(file.size / 1024).toFixed(0)} KB`;
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
     setPdfTamanho(sizeStr);
 
     const reader = new FileReader();
@@ -142,10 +205,10 @@ export const AlineView: React.FC = () => {
       metricasSaida:
         novoEncontroNum === 6
           ? {
-              faturamentoInicial: fatInicial,
-              faturamentoFinal: fatFinal,
-              meiFormalizado: meiFinal,
-              lucroOrganizado: lucroFinal,
+              faturamentoInicial: fatInicial.trim() || undefined,
+              faturamentoFinal: fatFinal.trim() || undefined,
+              meiFormalizado: novoStatusMei === 'MEI Aberto e Ativo',
+              lucroOrganizado: lucroFinal.trim() || undefined,
             }
           : undefined,
     });
@@ -154,36 +217,54 @@ export const AlineView: React.FC = () => {
     setNovasOrientacoes('');
     setNovaTarefa('');
     setNovosPassos('');
+    setFatInicial('');
+    setFatFinal('');
+    setLucroFinal('');
   };
 
   const handleUploadPdfDiagnostico = (e: React.FormEvent) => {
     e.preventDefault();
     if (!alunoAtual) return;
+    if (!pdfDataUrl || !pdfNome.trim()) {
+      toast.error('Selecione um arquivo PDF real antes de anexar ao prontuário.');
+      return;
+    }
     anexarPdfDiagnostico(alunoAtual.id, {
-      nome: pdfNome,
-      url: pdfDataUrl || `/uploads/diagnosticos/${pdfNome}`,
+      nome: pdfNome.trim(),
+      url: pdfDataUrl,
       dataUpload: new Date().toLocaleDateString('pt-BR'),
-      tamanho: pdfTamanho,
+      tamanho: pdfTamanho || 'PDF',
     });
     setModalUploadPdf(false);
+    resetPdfModal();
   };
 
   const handleSalvarTriagem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!alunoAtual) return;
+    if (!triagemMaiorDor.trim() || !triagemEncaminhamento.trim()) {
+      toast.error('Preencha pelo menos a principal dor/gargalo e o encaminhamento oficial.');
+      return;
+    }
     salvarDiarioDeBordo({
       alunoId: alunoAtual.id,
       consultorId: consultorIdAtivo,
       agendamentoId: `ag_triagem_${Date.now()}`,
       numeroEncontro: 0,
       data: new Date().toISOString().split('T')[0],
-      diagnosticoResumo: `[ENTREVISTA DE TRIAGEM] Ramo: ${triagemRamo} | Tempo: ${triagemTempoNegocio} | Contas: ${triagemContasSeparadas} | Maior Dor: ${triagemMaiorDor} | Expectativa: ${triagemExpectativa}`,
-      orientacoesPrestadas: `Encaminhamento: ${triagemEncaminhamento}`,
+      diagnosticoResumo: `[ENTREVISTA DE TRIAGEM] Ramo: ${triagemRamo.trim() || alunoAtual.ramo} | Tempo: ${triagemTempoNegocio.trim() || 'Não informado'} | Contas: ${triagemContasSeparadas.trim() || 'Não informado'} | Maior Dor: ${triagemMaiorDor.trim()} | Expectativa: ${triagemExpectativa.trim() || 'Não informada'}`,
+      orientacoesPrestadas: `Encaminhamento: ${triagemEncaminhamento.trim()}`,
       tarefaProximoEncontro: 'Separar extratos e comprovantes de compras para a primeira sessão de mentoria (E1).',
       tarefaStatusAnterior: 'cumprida',
       statusFormalizacaoMei: alunoAtual.statusMei || 'Informal / Sem CNPJ',
       proximosPassos: 'Agendar bloco de 6 encontros quinzenais na recepção com Max.',
     });
+    setTriagemRamo('');
+    setTriagemTempoNegocio('');
+    setTriagemContasSeparadas('');
+    setTriagemMaiorDor('');
+    setTriagemExpectativa('');
+    setTriagemEncaminhamento('');
     toast.success('Entrevista de triagem salva e integrada ao prontuário.');
     setActiveTab('prontuario');
   };
@@ -213,8 +294,8 @@ export const AlineView: React.FC = () => {
   const tabs = [
     { id: 'prontuario', label: 'Prontuário & Diagnóstico', icon: <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'triagem', label: 'Entrevista de Triagem', icon: <FileText className="w-3.5 h-3.5" strokeWidth={1.75} /> },
-    { id: 'grade', label: 'Minha Grade', icon: <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} /> },
-    { id: 'duvidas', label: `Dúvidas (${duvidasPendentes.filter((d) => d.status === 'aberta').length})`, icon: <HelpCircle className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'grade', label: `Minha Grade (${gradePendentesCount})`, icon: <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'duvidas', label: `Dúvidas (${duvidasAbertasCount})`, icon: <HelpCircle className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'materiais', label: 'Materiais de Apoio', icon: <FileUp className="w-3.5 h-3.5" strokeWidth={1.75} /> },
   ];
 
@@ -225,63 +306,65 @@ export const AlineView: React.FC = () => {
         title={`Estação de Mentoria — ${consultorNome}`}
         description="Prontuário único por empreendedor, anexo de diagnóstico em PDF, controle de presença e biblioteca de apoio."
         actions={
-          <>
-            <div className="min-w-0 w-full sm:w-64">
-              <Select
-                value={alunoAtual?.id || ''}
-                onChange={(e) => setSelectedAlunoId(e.target.value)}
-                aria-label="Selecionar empreendedor"
-                className="h-8 w-full max-w-full min-w-0 truncate"
-              >
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome} — {a.negocio}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <Button variant="primary" size="sm" onClick={() => setModalUploadPdf(true)} className="shrink-0">
-              <FileUp className="w-3.5 h-3.5" strokeWidth={1.75} />
-              Anexar PDF
-            </Button>
-          </>
+          <div className="min-w-0 w-full sm:w-72">
+            <Select
+              value={alunoAtual?.id || ''}
+              onChange={(e) => setSelectedAlunoId(e.target.value)}
+              aria-label="Selecionar empreendedor"
+              className="h-8 w-full max-w-full min-w-0 truncate"
+            >
+              {alunos.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nome} — {a.negocio}
+                </option>
+              ))}
+            </Select>
+          </div>
         }
       />
 
-      {/* KPIs da Consultora */}
+      {/* KPIs Clicáveis da Consultora */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
           label="Empreendedores na Carteira"
           value={carteiraAlunos.length}
           meta="Acompanhamento ativo"
+          actionLabel="Prontuário"
           tone="accent"
           icon={<Users className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('prontuario')}
         />
         <StatCard
           label="Horas de Mentoria"
           value={`${totalHorasConsultora}h`}
           meta={`${minhasSessoesRealizadas.length} sessões realizadas`}
+          actionLabel="Minha Grade"
           tone="neutral"
           icon={<Clock className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('grade')}
         />
         <StatCard
           label="Conversão MEI"
           value={`${taxaMeiConsultora}%`}
           meta={`${meusMeisFormalizados} formalizado(s)`}
+          actionLabel="Ver ficha"
           tone="success"
           icon={<Award className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('prontuario')}
         />
         <StatCard
           label="Adesão às Tarefas"
-          value={`${taxaTarefas}%`}
-          meta={`${meusDiarios.length} registros no diário`}
-          tone="success"
+          value={taxaTarefasLabel}
+          meta={`${meusDiarios.length} registro(s) no diário`}
+          actionLabel="Dúvidas"
+          tone={meusDiarios.length > 0 ? 'success' : 'neutral'}
           icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={() => setActiveTab('duvidas')}
         />
       </div>
 
-      {/* Abas */}
-      <div className="border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
+      {/* Abas visíveis apenas no mobile (no desktop a Sidebar já provê navegação sem redundância) */}
+      <div className="md:hidden border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
         {tabs.map((t) => {
           const active = activeTab === t.id;
           return (
@@ -358,6 +441,7 @@ export const AlineView: React.FC = () => {
                     </a>
                   )}
                   <Button variant="outline" size="xs" onClick={() => setModalUploadPdf(true)}>
+                    <FileUp className="w-3.5 h-3.5" strokeWidth={1.75} />
                     {alunoAtual.diagnosticoPdf ? 'Substituir PDF' : 'Anexar PDF'}
                   </Button>
                 </div>
@@ -446,20 +530,27 @@ export const AlineView: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <Label>Faturamento Inicial</Label>
-                          <Input value={fatInicial} onChange={(e) => setFatInicial(e.target.value)} />
+                          <Input value={fatInicial} onChange={(e) => setFatInicial(e.target.value)} placeholder="Ex.: R$ 2.400,00 / mês" />
                         </div>
                         <div>
                           <Label>Faturamento Final</Label>
-                          <Input value={fatFinal} onChange={(e) => setFatFinal(e.target.value)} />
+                          <Input value={fatFinal} onChange={(e) => setFatFinal(e.target.value)} placeholder="Ex.: R$ 4.850,00 / mês" />
                         </div>
                         <div className="sm:col-span-2">
                           <Label>Evolução de Lucro / Margem</Label>
-                          <Input value={lucroFinal} onChange={(e) => setLucroFinal(e.target.value)} />
+                          <Input value={lucroFinal} onChange={(e) => setLucroFinal(e.target.value)} placeholder="Ex.: Margem passou de 12% para 34%" />
                         </div>
                       </div>
                       <label className="flex items-center gap-2 text-xs text-foreground-secondary cursor-pointer">
-                        <input type="checkbox" checked={meiFinal} onChange={(e) => setMeiFinal(e.target.checked)} className="accent-accent" />
-                        <span>Empreendedor formalizado como MEI ao final da trilha</span>
+                        <input
+                          type="checkbox"
+                          checked={novoStatusMei === 'MEI Aberto e Ativo'}
+                          onChange={(e) =>
+                            setNovoStatusMei(e.target.checked ? 'MEI Aberto e Ativo' : 'Em Análise / Documentação')
+                          }
+                          className="accent-accent"
+                        />
+                        <span>Empreendedor formalizado como MEI ao final da trilha (sincronizado com Situação MEI)</span>
                       </label>
                     </div>
                   )}
@@ -495,12 +586,30 @@ export const AlineView: React.FC = () => {
                       <Badge variant="accent">
                         {d.numeroEncontro === 0 ? 'Triagem' : `Encontro ${d.numeroEncontro}`}
                       </Badge>
-                      <span className="text-[11px] font-mono text-foreground-muted tabular-nums">{d.data}</span>
+                      <span className="text-[11px] font-mono text-foreground-muted tabular-nums">{formatarDataBR(d.data)}</span>
                     </div>
                     <p className="text-foreground leading-relaxed">{d.diagnosticoResumo}</p>
                     {d.tarefaProximoEncontro && (
-                      <div className="pt-2 border-t border-border-subtle text-[11px] text-foreground-secondary">
-                        <strong className="text-foreground">Tarefa:</strong> {d.tarefaProximoEncontro}
+                      <div className="pt-2 border-t border-border-subtle text-[11px] text-foreground-secondary flex items-start justify-between gap-2">
+                        <div>
+                          <strong className="text-foreground">Tarefa:</strong> {d.tarefaProximoEncontro}
+                        </div>
+                        <Badge
+                          variant={
+                            d.tarefaStatusAnterior === 'cumprida'
+                              ? 'success'
+                              : d.tarefaStatusAnterior === 'em_andamento'
+                              ? 'warning'
+                              : 'neutral'
+                          }
+                          className="shrink-0"
+                        >
+                          {d.tarefaStatusAnterior === 'cumprida'
+                            ? 'Cumprida'
+                            : d.tarefaStatusAnterior === 'em_andamento'
+                            ? 'Em andamento'
+                            : 'Pendente'}
+                        </Badge>
                       </div>
                     )}
                   </div>
@@ -517,36 +626,54 @@ export const AlineView: React.FC = () => {
           <CardHeader>
             <div>
               <CardTitle>Entrevista de Triagem (45 min) — {alunoAtual.nome}</CardTitle>
-              <CardDescription>Avaliação inicial para direcionamento de trilha no programa Co.Nexo.</CardDescription>
+              <CardDescription>
+                {alunoAtual.negocio} · {alunoAtual.ramo} · WhatsApp: {alunoAtual.whatsapp}
+              </CardDescription>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {jaTemTriagem && (
+              <div className="p-3 rounded-control bg-accent-soft/50 border border-accent-soft-border flex items-start gap-2.5 text-xs text-foreground">
+                <Info className="w-4 h-4 text-accent-soft-text shrink-0 mt-0.5" strokeWidth={1.75} />
+                <div>
+                  <span className="font-semibold">Este empreendedor já possui uma Entrevista de Triagem registrada.</span>{' '}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('prontuario')}
+                    className="underline text-accent-soft-text font-medium cursor-pointer"
+                  >
+                    Ver no Prontuário
+                  </button>
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleSalvarTriagem} className="space-y-3.5 max-w-3xl">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <Label>Ramo de Atividade</Label>
-                  <Input value={triagemRamo} onChange={(e) => setTriagemRamo(e.target.value)} />
+                  <Input value={triagemRamo} onChange={(e) => setTriagemRamo(e.target.value)} placeholder={`Ex.: ${alunoAtual.ramo || 'Alimentação / Gastronomia'}`} />
                 </div>
                 <div>
                   <Label>Tempo de Operação</Label>
-                  <Input value={triagemTempoNegocio} onChange={(e) => setTriagemTempoNegocio(e.target.value)} />
+                  <Input value={triagemTempoNegocio} onChange={(e) => setTriagemTempoNegocio(e.target.value)} placeholder="Ex.: 1 ano e meio" />
                 </div>
               </div>
               <div>
                 <Label>Separação de Contas (PF vs PJ)</Label>
-                <Input value={triagemContasSeparadas} onChange={(e) => setTriagemContasSeparadas(e.target.value)} />
+                <Input value={triagemContasSeparadas} onChange={(e) => setTriagemContasSeparadas(e.target.value)} placeholder="Ex.: Não (mistura conta pessoal e negócio)" />
               </div>
               <div>
                 <Label>Principal Dor / Gargalo Atual</Label>
-                <Textarea value={triagemMaiorDor} onChange={(e) => setTriagemMaiorDor(e.target.value)} />
+                <Textarea value={triagemMaiorDor} onChange={(e) => setTriagemMaiorDor(e.target.value)} placeholder="Ex.: Dificuldade em formar preço e controlar caixa..." required />
               </div>
               <div>
                 <Label>Expectativa com o Programa</Label>
-                <Textarea value={triagemExpectativa} onChange={(e) => setTriagemExpectativa(e.target.value)} />
+                <Textarea value={triagemExpectativa} onChange={(e) => setTriagemExpectativa(e.target.value)} placeholder="Ex.: Organizar finanças, definir pró-labore e formalizar MEI..." />
               </div>
               <div>
                 <Label>Encaminhamento Oficial</Label>
-                <Input value={triagemEncaminhamento} onChange={(e) => setTriagemEncaminhamento(e.target.value)} />
+                <Input value={triagemEncaminhamento} onChange={(e) => setTriagemEncaminhamento(e.target.value)} placeholder="Ex.: Apto para Trilha de 6 Encontros Co.Nexo" required />
               </div>
               <div className="flex justify-end">
                 <Button type="submit" variant="primary" size="sm">
@@ -561,26 +688,38 @@ export const AlineView: React.FC = () => {
       {/* ABA 3: MINHA GRADE */}
       {activeTab === 'grade' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
             <div>
-              <CardTitle>Minha Grade de Atendimentos ({meusAgendamentos.length})</CardTitle>
-              <CardDescription>Registre presença ou falta com um clique diretamente na sessão.</CardDescription>
+              <CardTitle>Minha Grade de Atendimentos ({agendamentosFiltradosGrade.length})</CardTitle>
+              <CardDescription>Sessões pendentes ordenadas por proximidade. Registre presença ou falta com um clique.</CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button variant={filtroGrade === 'todas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroGrade('todas')}>
+                Todas ({meusAgendamentos.length})
+              </Button>
+              <Button variant={filtroGrade === 'pendentes' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroGrade('pendentes')}>
+                Pendentes ({gradePendentesCount})
+              </Button>
+              <Button variant={filtroGrade === 'finalizadas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroGrade('finalizadas')}>
+                Finalizadas ({gradeFinalizadasCount})
+              </Button>
             </div>
           </CardHeader>
           <CardContent className="p-0">
-            {meusAgendamentos.length === 0 ? (
+            {agendamentosFiltradosGrade.length === 0 ? (
               <div className="p-6">
-                <EmptyState title="Nenhum atendimento na sua grade" description="Os agendamentos atribuídos ao seu turno aparecerão aqui." />
+                <EmptyState title="Nenhum atendimento neste filtro" description="Os agendamentos atribuídos ao seu turno aparecerão aqui." />
               </div>
             ) : (
               <div className="divide-y divide-border-subtle">
-                {meusAgendamentos.map((ag) => {
+                {agendamentosFiltradosGrade.map((ag) => {
                   const aluno = alunos.find((a) => a.id === ag.alunoId);
                   return (
                     <div key={ag.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-subtle/40">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-semibold text-foreground truncate">{aluno?.nome || 'Empreendedor'}</span>
+                          <Badge variant="neutral">{formatarTipoSessao(ag.tipo)}</Badge>
                           <Badge variant={ag.status === 'realizado' || ag.status === 'confirmado' ? 'success' : ag.status === 'falta_injustificada' || ag.status === 'cancelado_menos_24h' ? 'danger' : 'warning'} dot>
                             {formatarStatusAgendamento(ag.status)}
                           </Badge>
@@ -625,22 +764,36 @@ export const AlineView: React.FC = () => {
       {/* ABA 4: DÚVIDAS DOS ALUNOS */}
       {activeTab === 'duvidas' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
             <div>
-              <CardTitle>Canal de Dúvidas dos Mentorados</CardTitle>
-              <CardDescription>Responda orientações rápidas entre um encontro e outro.</CardDescription>
+              <CardTitle>Canal de Dúvidas dos Mentorados ({duvidasFiltradas.length})</CardTitle>
+              <CardDescription>Perguntas direcionadas à sua carteira ({consultorNome}).</CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button variant={filtroDuvidas === 'todas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('todas')}>
+                Todas ({minhasDuvidas.length})
+              </Button>
+              <Button variant={filtroDuvidas === 'abertas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('abertas')}>
+                Abertas ({duvidasAbertasCount})
+              </Button>
+              <Button variant={filtroDuvidas === 'respondidas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('respondidas')}>
+                Respondidas ({duvidasRespondidasCount})
+              </Button>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {duvidasPendentes.length === 0 ? (
-              <EmptyState title="Nenhuma dúvida pendente" description="Todas as perguntas dos mentorados foram respondidas." />
+            {duvidasFiltradas.length === 0 ? (
+              <EmptyState title="Nenhuma dúvida neste filtro" description="Não há perguntas pendentes direcionadas a você no momento." />
             ) : (
-              duvidasPendentes.map((d) => {
+              duvidasFiltradas.map((d) => {
                 const aluno = alunos.find((a) => a.id === d.alunoId);
                 return (
                   <div key={d.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-foreground">{aluno?.nome || 'Empreendedor'}</span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-foreground truncate">{aluno?.nome || 'Empreendedor'}</span>
+                        <span className="text-[11px] text-foreground-muted tabular-nums">{formatarDataBR(d.criadaEm)}</span>
+                      </div>
                       <Badge variant={d.status === 'respondida' ? 'success' : 'warning'} dot>
                         {d.status === 'respondida' ? 'Respondida' : 'Aberta'}
                       </Badge>
@@ -652,27 +805,27 @@ export const AlineView: React.FC = () => {
                         <strong className="text-foreground">Resposta:</strong> {d.resposta}
                       </div>
                     ) : (
-                      <div className="flex gap-2">
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const txt = (respostaTexto[d.id] || '').trim();
+                          if (!txt) return;
+                          responderDuvida(d.id, txt);
+                          setRespostaTexto((prev) => ({ ...prev, [d.id]: '' }));
+                        }}
+                        className="flex gap-2"
+                      >
                         <Input
                           value={respostaTexto[d.id] || ''}
                           onChange={(e) => setRespostaTexto((prev) => ({ ...prev, [d.id]: e.target.value }))}
-                          placeholder="Escreva sua orientação..."
+                          placeholder="Escreva sua orientação e pressione Enter..."
                           className="h-8"
                         />
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => {
-                            const txt = (respostaTexto[d.id] || '').trim();
-                            if (!txt) return;
-                            responderDuvida(d.id, txt);
-                            setRespostaTexto((prev) => ({ ...prev, [d.id]: '' }));
-                          }}
-                        >
+                        <Button type="submit" variant="primary" size="sm">
                           <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
                           Responder
                         </Button>
-                      </div>
+                      </form>
                     )}
                   </div>
                 );
@@ -685,9 +838,9 @@ export const AlineView: React.FC = () => {
       {/* ABA 5: MATERIAIS DE APOIO */}
       {activeTab === 'materiais' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
             <div>
-              <CardTitle>Biblioteca de Materiais de Apoio ({materiais.length})</CardTitle>
+              <CardTitle>Biblioteca de Materiais de Apoio ({materiaisFiltrados.length})</CardTitle>
               <CardDescription>Planilhas, guias e checklists compartilhados com a turma ou individualmente.</CardDescription>
             </div>
             <Button variant="primary" size="sm" onClick={() => setShowModalMaterial(true)}>
@@ -695,12 +848,25 @@ export const AlineView: React.FC = () => {
               Novo Material
             </Button>
           </CardHeader>
-          <CardContent>
-            {materiais.length === 0 ? (
-              <EmptyState title="Nenhum material publicado" description="Adicione planilhas ou guias para apoiar seus mentorados." />
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['todas', 'Gestão Financeira', 'Vendas & Clientes', 'Formalização MEI', 'Controles Diários'] as const).map((cat) => (
+                <Button
+                  key={cat}
+                  variant={filtroCategoriaMaterial === cat ? 'primary' : 'outline'}
+                  size="xs"
+                  onClick={() => setFiltroCategoriaMaterial(cat)}
+                >
+                  {cat === 'todas' ? 'Todas' : cat}
+                </Button>
+              ))}
+            </div>
+
+            {materiaisFiltrados.length === 0 ? (
+              <EmptyState title="Nenhum material nesta categoria" description="Adicione planilhas ou guias para apoiar seus mentorados." />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {materiais.map((m) => {
+                {materiaisFiltrados.map((m) => {
                   const dest = m.destinatarioAlunoId ? alunos.find((a) => a.id === m.destinatarioAlunoId) : null;
                   return (
                     <div key={m.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 flex flex-col justify-between gap-3">
@@ -751,14 +917,21 @@ export const AlineView: React.FC = () => {
       {/* MODAL UPLOAD PDF */}
       <Dialog
         open={modalUploadPdf}
-        onOpenChange={setModalUploadPdf}
+        onOpenChange={(open) => {
+          setModalUploadPdf(open);
+          if (!open) resetPdfModal();
+        }}
         title="Anexar Diagnóstico em PDF"
         description={`Arquivo vinculado ao prontuário de ${alunoAtual?.nome || ''}.`}
         maxWidth="md"
         footer={
           <>
-            <Button variant="outline" size="sm" onClick={() => setModalUploadPdf(false)}>Cancelar</Button>
-            <Button variant="primary" size="sm" type="submit" form="form-pdf">Anexar ao Prontuário</Button>
+            <Button variant="outline" size="sm" onClick={() => { setModalUploadPdf(false); resetPdfModal(); }}>
+              Cancelar
+            </Button>
+            <Button variant="primary" size="sm" type="submit" form="form-pdf" disabled={!pdfDataUrl}>
+              Anexar ao Prontuário
+            </Button>
           </>
         }
       >
@@ -779,13 +952,19 @@ export const AlineView: React.FC = () => {
           >
             <input ref={fileInputRef} type="file" accept="application/pdf" onChange={(e) => e.target.files?.[0] && processPdfFile(e.target.files[0])} className="hidden" />
             <FileUp className="w-6 h-6 text-foreground-muted mx-auto mb-2" strokeWidth={1.75} />
-            <div className="text-xs font-medium text-foreground">Arraste o PDF aqui ou clique para selecionar</div>
-            <div className="text-[11px] text-foreground-muted mt-1">{pdfNome} · {pdfTamanho}</div>
+            <div className="text-xs font-medium text-foreground">
+              {pdfDataUrl ? 'PDF selecionado com sucesso (clique para trocar)' : 'Arraste o PDF aqui ou clique para selecionar'}
+            </div>
+            <div className="text-[11px] text-foreground-muted mt-1">
+              {pdfDataUrl ? `${pdfNome} · ${pdfTamanho}` : 'Somente arquivos .pdf'}
+            </div>
           </div>
-          <div>
-            <Label>Nome de exibição do arquivo</Label>
-            <Input value={pdfNome} onChange={(e) => setPdfNome(e.target.value)} required />
-          </div>
+          {pdfDataUrl && (
+            <div>
+              <Label>Nome de exibição do arquivo</Label>
+              <Input value={pdfNome} onChange={(e) => setPdfNome(e.target.value)} required />
+            </div>
+          )}
         </form>
       </Dialog>
 

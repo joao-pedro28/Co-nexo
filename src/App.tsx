@@ -13,7 +13,7 @@ import { Menu, Sun, Moon, LogOut } from 'lucide-react';
 
 export const App: React.FC = () => {
   const {
-    role, logout,
+    role, currentUser, logout,
     theme, toggleTheme,
     toggleMobileMenu
   } = useApp();
@@ -74,7 +74,7 @@ export const App: React.FC = () => {
 
             <div className="flex items-center gap-2 shrink-0">
               <Badge variant={role === 'superadmin' || role === 'regis' ? 'accent' : 'neutral'}>
-                {profileLabels[role] || role}
+                {role === 'arthur' && currentUser?.nome ? currentUser.nome : (profileLabels[role] || role)}
               </Badge>
 
               <Button

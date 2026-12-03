@@ -6,7 +6,7 @@ import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, CardDescription,
   ConfirmDialog, Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard
 } from '../components/ui';
-import { cn } from '../lib/utils';
+import { cn, formatarStatusSIG, formatarRole } from '../lib/utils';
 import {
   Users, Activity, Database, RefreshCw, Download, Upload, Eye,
   UserPlus, CheckCircle2, XCircle, Search, Clock, AlertTriangle,
@@ -29,7 +29,9 @@ export const SuperAdminView: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [buscaUsuario, setBuscaUsuario] = useState('');
+  const [filtroTipoUsuario, setFiltroTipoUsuario] = useState<'todos' | 'equipe' | 'mentorados'>('todos');
   const [filtroRoleAuditoria, setFiltroRoleAuditoria] = useState<string>('todos');
+  const [buscaAuditoria, setBuscaAuditoria] = useState('');
   const [modalNovoUsuario, setModalNovoUsuario] = useState(false);
   const [mostrarRemovidos, setMostrarRemovidos] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -54,7 +56,9 @@ export const SuperAdminView: React.FC = () => {
   const operadoresAtivosList = usuarios.filter((u) => !u.removido);
   const operadoresRemovidosList = usuarios.filter((u) => u.removido);
   const totalUsuariosAtivos = operadoresAtivosList.filter((u) => u.ativo).length;
-  const totalAlunosAtivos = alunos.filter((a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído').length;
+  const totalAlunosAtivos = alunos.filter(
+    (a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído' && a.statusPrograma !== 'MEI Formalizado'
+  ).length;
   const totalDesligados = alunos.filter((a) => a.statusPrograma === 'Desligado').length;
   const pendenciasSIG = alunos.filter((a) => a.statusSincronizacaoSIG !== 'sincronizado').length;
 
@@ -86,16 +90,35 @@ export const SuperAdminView: React.FC = () => {
     desligados: totalDesligados,
   };
 
-  const usuariosFiltrados = operadoresAtivosList.filter((u) =>
-    u.nome.toLowerCase().includes(buscaUsuario.toLowerCase()) ||
-    u.email.toLowerCase().includes(buscaUsuario.toLowerCase()) ||
-    u.cargo.toLowerCase().includes(buscaUsuario.toLowerCase())
-  );
+  const usuariosFiltrados = operadoresAtivosList.filter((u) => {
+    if (filtroTipoUsuario === 'equipe' && u.role === 'arthur') return false;
+    if (filtroTipoUsuario === 'mentorados' && u.role !== 'arthur') return false;
+    const q = buscaUsuario.toLowerCase();
+    return (
+      !q ||
+      u.nome.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.cargo.toLowerCase().includes(q)
+    );
+  });
 
   const logsFiltrados = auditoria.filter((log) => {
-    if (filtroRoleAuditoria === 'todos') return true;
-    if (filtroRoleAuditoria === 'aline') return log.role === 'aline' || log.role === 'laize';
-    return log.role === filtroRoleAuditoria;
+    const matchRole =
+      filtroRoleAuditoria === 'todos'
+        ? true
+        : filtroRoleAuditoria === 'aline'
+        ? log.role === 'aline' || log.role === 'laize'
+        : filtroRoleAuditoria === 'aline_only'
+        ? log.role === 'aline'
+        : log.role === filtroRoleAuditoria;
+    if (!matchRole) return false;
+    const q = buscaAuditoria.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      log.usuarioNome.toLowerCase().includes(q) ||
+      log.acao.toLowerCase().includes(q) ||
+      log.detalhes.toLowerCase().includes(q)
+    );
   });
 
   const handleCriarUsuario = (e: React.FormEvent) => {
@@ -173,7 +196,7 @@ export const SuperAdminView: React.FC = () => {
         : modalEstrat.tipo === 'pendencias'
         ? alunos.filter((a) => a.statusSincronizacaoSIG !== 'sincronizado')
         : modalEstrat.tipo === 'empreendedores'
-        ? alunos.filter((a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído')
+        ? alunos.filter((a) => a.statusPrograma !== 'Desligado' && a.statusPrograma !== 'Concluído' && a.statusPrograma !== 'MEI Formalizado')
         : alunos;
 
     if (modalEstrat.tipo === 'trilha' && filtroCatEstrat !== 'todos') {
@@ -234,7 +257,7 @@ export const SuperAdminView: React.FC = () => {
           id: a.id,
           title: a.nome,
           subtitle: `${a.negocio} · ${a.trilha || 'Sem trilha'} · Faltas: ${a.totalFaltas}/2`,
-          status: modalEstrat.tipo === 'pendencias' ? (a.statusSincronizacaoSIG || 'pendente') : a.statusPrograma,
+          status: modalEstrat.tipo === 'pendencias' ? formatarStatusSIG(a.statusSincronizacaoSIG) : a.statusPrograma,
           variant: (a.statusPrograma === 'Desligado' ? 'danger' : a.totalFaltas > 0 ? 'warning' : 'neutral') as 'success' | 'danger' | 'warning' | 'neutral' | 'accent',
         };
       });
@@ -390,8 +413,8 @@ export const SuperAdminView: React.FC = () => {
         </Card>
       </div>
 
-      {/* Navegação por abas */}
-      <div className="border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
+      {/* Abas visíveis apenas no mobile (no desktop a Sidebar já exibe a navegação sem redundância) */}
+      <div className="md:hidden border-b border-border-subtle flex items-center gap-1 overflow-x-auto">
         {tabs.map((t) => {
           const active = activeTab === t.id;
           return (
@@ -416,18 +439,36 @@ export const SuperAdminView: React.FC = () => {
       {/* ABA 1: OPERADORES */}
       {activeTab === 'operadores' && (
         <Card>
-          <CardHeader className="flex-col sm:flex-row sm:items-center">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" strokeWidth={1.75} />
-              <Input
-                type="text"
-                placeholder="Buscar por nome, cargo ou e-mail..."
-                value={buscaUsuario}
-                onChange={(e) => setBuscaUsuario(e.target.value)}
-                className="pl-8 h-8"
-              />
+          <CardHeader className="flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" strokeWidth={1.75} />
+                <Input
+                  type="text"
+                  placeholder="Buscar por nome, cargo ou e-mail..."
+                  value={buscaUsuario}
+                  onChange={(e) => setBuscaUsuario(e.target.value)}
+                  className="pl-8 h-8"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { id: 'todos', label: `Todos (${operadoresAtivosList.length})` },
+                  { id: 'equipe', label: `Equipe SENAC (${operadoresAtivosList.filter((u) => u.role !== 'arthur').length})` },
+                  { id: 'mentorados', label: `Mentorados (${operadoresAtivosList.filter((u) => u.role === 'arthur').length})` },
+                ] as const).map((f) => (
+                  <Button
+                    key={f.id}
+                    variant={filtroTipoUsuario === f.id ? 'primary' : 'outline'}
+                    size="xs"
+                    onClick={() => setFiltroTipoUsuario(f.id)}
+                  >
+                    {f.label}
+                  </Button>
+                ))}
+              </div>
             </div>
-            <Button variant="primary" size="sm" onClick={() => setModalNovoUsuario(true)}>
+            <Button variant="primary" size="sm" onClick={() => setModalNovoUsuario(true)} className="shrink-0">
               <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
               Adicionar Operador
             </Button>
@@ -464,7 +505,7 @@ export const SuperAdminView: React.FC = () => {
                         <td className="py-3 px-4 text-foreground-secondary max-w-[180px] truncate">{u.cargo}</td>
                         <td className="py-3 px-4">
                           <Badge variant={u.role === 'superadmin' || u.role === 'regis' ? 'accent' : 'neutral'}>
-                            {u.role?.toUpperCase()}
+                            {formatarRole(u.role)}
                           </Badge>
                         </td>
                         <td className="py-3 px-4 text-foreground-muted text-[11px] tabular-nums whitespace-nowrap">
@@ -560,23 +601,35 @@ export const SuperAdminView: React.FC = () => {
       {/* ABA 2: AUDITORIA */}
       {activeTab === 'auditoria' && (
         <Card>
-          <CardHeader className="flex-col sm:flex-row sm:items-center">
+          <CardHeader className="flex-col sm:flex-row sm:items-center gap-3">
             <div>
-              <CardTitle>Logs de Auditoria &amp; Conformidade</CardTitle>
+              <CardTitle>Logs de Auditoria &amp; Conformidade ({logsFiltrados.length})</CardTitle>
               <CardDescription>
                 Registro de eventos operacionais, cancelamentos, faltas e alterações de agenda.
               </CardDescription>
             </div>
-            <div className="w-full sm:w-52">
-              <Select value={filtroRoleAuditoria} onChange={(e) => setFiltroRoleAuditoria(e.target.value)} className="h-8">
-                <option value="todos">Todos os Papéis</option>
-                <option value="superadmin">Super Admin</option>
-                <option value="regis">Régis (Gestão)</option>
-                <option value="max">Max (Recepção)</option>
-                <option value="aline">Consultoria (Aline &amp; Laize)</option>
-                <option value="laize">Laize (Consultoria Noite)</option>
-                <option value="arthur">Mentorado</option>
-              </Select>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" strokeWidth={1.75} />
+                <Input
+                  value={buscaAuditoria}
+                  onChange={(e) => setBuscaAuditoria(e.target.value)}
+                  placeholder="Buscar ação, usuário ou detalhe..."
+                  className="pl-8 h-8"
+                />
+              </div>
+              <div className="w-full sm:w-52">
+                <Select value={filtroRoleAuditoria} onChange={(e) => setFiltroRoleAuditoria(e.target.value)} className="h-8">
+                  <option value="todos">Todos os Papéis</option>
+                  <option value="superadmin">Super Admin</option>
+                  <option value="regis">Régis (Gestão)</option>
+                  <option value="max">Max (Recepção)</option>
+                  <option value="aline">Consultoria (Aline &amp; Laize)</option>
+                  <option value="aline_only">Aline (Consultoria Tarde)</option>
+                  <option value="laize">Laize (Consultoria Noite)</option>
+                  <option value="arthur">Mentorado</option>
+                </Select>
+              </div>
             </div>
           </CardHeader>
 
@@ -611,7 +664,7 @@ export const SuperAdminView: React.FC = () => {
                           {log.usuarioNome}
                         </td>
                         <td className="py-2.5 px-4">
-                          <Badge variant="neutral">{log.role || 'sistema'}</Badge>
+                          <Badge variant="neutral">{formatarRole(log.role)}</Badge>
                         </td>
                         <td className="py-2.5 px-4 font-medium text-accent-soft-text whitespace-nowrap">
                           {log.acao}
@@ -639,7 +692,7 @@ export const SuperAdminView: React.FC = () => {
             <div>
               <CardTitle>Simulador de Perfis Operacionais</CardTitle>
               <CardDescription>
-                Alterne para a visão de qualquer papel do sistema para auditoria funcional.
+                Alterne para a visão de qualquer papel do sistema para auditoria funcional. Para retornar ao Super Admin após simular, clique em Sair no canto superior direito.
               </CardDescription>
             </div>
           </CardHeader>
@@ -739,7 +792,8 @@ export const SuperAdminView: React.FC = () => {
               <Select id="op-role" value={novoRole || 'max'} onChange={(e) => setNovoRole(e.target.value as Role)}>
                 <option value="regis">Gestão (Admin)</option>
                 <option value="max">Recepção / Operação</option>
-                <option value="aline">Consultoria / Mentora</option>
+                <option value="aline">Consultoria Tarde (Aline)</option>
+                <option value="laize">Consultoria Noite (Laize)</option>
                 <option value="arthur">Mentorado (Aluno)</option>
               </Select>
             </div>
