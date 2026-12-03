@@ -18,6 +18,8 @@ import {
   INITIAL_USUARIOS, INITIAL_BLOQUEIOS, INITIAL_AUDITORIA 
 } from '../data/initialData';
 import { formatarTipoBloqueio, formatarTipoSessao } from '../lib/utils';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { carregarBaseCompleta, dbSync } from '../lib/supabaseRepo';
 
 interface AppContextType {
   role: Role;
@@ -130,9 +132,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedAlunoId, setSelectedAlunoId] = useState<string>('a1');
   const [alertaGlobal, setAlertaGlobal] = useState<string | null>(null);
   const [consultoraAtiva, setConsultoraAtiva] = useState<string>('c1');
-  const [gradeAbertaAte, setGradeAbertaAte] = useState<string>(() => {
+  const [gradeAbertaAte, setGradeAbertaAteState] = useState<string>(() => {
     return localStorage.getItem(`${STORAGE_KEY}_gradeAbertaAte`) || '31 de Janeiro de 2027';
   });
+
+  const setGradeAbertaAte = (valor: string) => {
+    setGradeAbertaAteState(valor);
+    void dbSync.salvarConfig('grade_aberta_ate', valor);
+  };
 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_gradeAbertaAte`, gradeAbertaAte);
@@ -219,7 +226,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   });
 
-  const [consultores] = useState<Consultor[]>(INITIAL_CONSULTORES);
+  const [consultores, setConsultores] = useState<Consultor[]>(INITIAL_CONSULTORES);
 
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_agendamentos`);
@@ -274,6 +281,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(`${STORAGE_KEY}_auditoria`, JSON.stringify(auditoria));
   }, [auditoria]);
 
+  // HIDRATAÇÃO INICIAL + REALTIME VIA SUPABASE (POSTGRESQL EM NUVEM)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    let ativo = true;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const sincronizarDoBanco = async () => {
+      const base = await carregarBaseCompleta();
+      if (!ativo || !base) return;
+      setUsuarios(base.usuarios);
+      setConsultores(base.consultores);
+      setAlunos(base.alunos);
+      setAgendamentos(base.agendamentos);
+      setDiarios(base.diarios);
+      setDuvidas(base.duvidas);
+      setMateriais(base.materiais);
+      setBloqueios(base.bloqueios);
+      setAuditoria(base.auditoria);
+      setGradeAbertaAteState(base.gradeAbertaAte);
+    };
+
+    void sincronizarDoBanco();
+
+    const agendarSync = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        void sincronizarDoBanco();
+      }, 450);
+    };
+
+    const channel = supabase
+      .channel('conexo-realtime-sync')
+      .on('postgres_changes', { event: '*', schema: 'public' }, agendarSync)
+      .subscribe();
+
+    return () => {
+      ativo = false;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      void supabase?.removeChannel(channel);
+    };
+  }, []);
+
   // SISTEMA DE AUDITORIA
   const adicionarLogAuditoria = (acao: string, detalhes: string, overrideUser?: { nome?: string; role?: Role }) => {
     const novoLog: RegistroAuditoria = {
@@ -286,6 +336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ip: '10.22.45.18 (Rede Interna Senac SAJ)'
     };
     setAuditoria(prev => [novoLog, ...prev]);
+    void dbSync.insertAuditoria(novoLog);
   };
 
   // AUTENTICAÇÃO
@@ -307,6 +358,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsuarios(prev => prev.map(u => u.id === user.id ? updatedUser : u));
+    void dbSync.upsertUsuario(updatedUser);
     setCurrentUser(updatedUser);
     setRoleState(updatedUser.role);
 
@@ -356,6 +408,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ultimoAcesso: 'Nunca'
     };
     setUsuarios(prev => [...prev, novoUsuario]);
+    void dbSync.upsertUsuario(novoUsuario);
     adicionarLogAuditoria('Novo Usuário Criado', `Criado acesso para ${novo.nome} (${novo.role})`);
     setAlertaGlobal(`Usuário ${novo.nome} criado com sucesso!`);
   };
@@ -364,8 +417,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUsuarios(prev => prev.map(u => {
       if (u.id === usuarioId) {
         const novoStatus = !u.ativo;
+        const atualizado = { ...u, ativo: novoStatus };
+        void dbSync.upsertUsuario(atualizado);
         adicionarLogAuditoria('Alteração de Status de Usuário', `${u.nome} foi ${novoStatus ? 'ativado' : 'desativado'}`);
-        return { ...u, ativo: novoStatus };
+        return atualizado;
       }
       return u;
     }));
@@ -378,12 +433,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'Operador Removido (Dados Preservados)',
           `Usuário ${u.nome} (${u.email}) foi removido da equipe ativa pelo SuperAdmin. Todos os dados históricos de mentorias, diagnósticos e relatórios permanecem intactos.`
         );
-        return {
+        const atualizado = {
           ...u,
           ativo: false,
           removido: true,
           dataRemocao: new Date().toLocaleDateString('pt-BR')
         };
+        void dbSync.upsertUsuario(atualizado);
+        return atualizado;
       }
       return u;
     }));
@@ -394,7 +451,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUsuarios(prev => prev.map(u => {
       if (u.id === usuarioId) {
         adicionarLogAuditoria('Operador Restaurado', `Usuário ${u.nome} foi restaurado à equipe ativa.`);
-        return { ...u, ativo: true, removido: false };
+        const atualizado = { ...u, ativo: true, removido: false };
+        void dbSync.upsertUsuario(atualizado);
+        return atualizado;
       }
       return u;
     }));
@@ -405,7 +464,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const alunoNome = alunos.find(a => a.id === alunoId)?.nome || alunoId;
     setAlunos(prev => prev.map(a => {
       if (a.id === alunoId) {
-        return { ...a, trilha };
+        const atualizado = { ...a, trilha };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
       }
       return a;
     }));
@@ -428,6 +489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       codigoTurmaSIG: `SIG-SAJ-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`
     };
     setAlunos(prev => [novoAluno, ...prev]);
+    void dbSync.upsertAluno(novoAluno);
     setSelectedAlunoId(id);
 
     // Provisiona automaticamente conta de acesso ao Portal do Mentorado se o e-mail ainda não existir
@@ -445,6 +507,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ultimoAcesso: 'Nunca'
       };
       setUsuarios(prev => [...prev, novoUsuarioMentorado]);
+      void dbSync.upsertUsuario(novoUsuarioMentorado);
     }
 
     adicionarLogAuditoria('Novo Aluno Cadastrado', `Aluno(a) ${novo.nome} (${novo.negocio}) cadastrado(a) com acesso ao Portal (${emailNorm})`);
@@ -558,6 +621,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setAgendamentos(prev => [...prev, novoAg]);
+    void dbSync.upsertAgendamento(novoAg);
 
     // Atualiza status do aluno mantendo pendência real de abertura no SIG até confirmação manual
     setAlunos(prev => prev.map(a => {
@@ -573,10 +637,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (a.statusPrograma === 'Inscrito') {
           novoStatus = dados.tipo === 'triagem' ? 'Triagem Agendada' : 'Diagnóstico Agendado';
         }
-        return { 
+        const atualizado = { 
           ...a, 
           statusPrograma: novoStatus
         };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
       }
       return a;
     }));
@@ -606,7 +672,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setAgendamentos(prev => prev.map(item => {
       if (item.id === agendamentoId) {
-        return { ...item, status: acao };
+        const atualizado = { ...item, status: acao };
+        void dbSync.upsertAgendamento(atualizado);
+        return atualizado;
       }
       return item;
     }));
@@ -633,12 +701,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             adicionarLogAuditoria('Falta Registrada', `Falta computada para ${aluno.nome} (${novasFaltas}/2)`);
           }
 
-          return {
+          const atualizado: Aluno = {
             ...aluno,
             totalFaltas: novasFaltas,
             statusPrograma: desligar ? 'Desligado' : aluno.statusPrograma,
             statusSincronizacaoSIG: desligar ? 'pendente_encerramento' : aluno.statusSincronizacaoSIG
           };
+          void dbSync.upsertAluno(atualizado);
+          return atualizado;
         }
         return aluno;
       }));
@@ -668,7 +738,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const d60 = new Date(hoje);
           d60.setDate(d60.getDate() + 60);
 
-          return {
+          const atualizado: Aluno = {
             ...aluno,
             encontrosRealizados: novosEncontros,
             statusPrograma: novoStatus,
@@ -676,6 +746,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             dataFollowUp30d: novosEncontros >= 6 ? d30.toISOString().split('T')[0] : aluno.dataFollowUp30d,
             dataFollowUp60d: novosEncontros >= 6 ? d60.toISOString().split('T')[0] : aluno.dataFollowUp60d
           };
+          void dbSync.upsertAluno(atualizado);
+          return atualizado;
         }
         return aluno;
       }));
@@ -705,18 +777,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setAgendamentos(prev => prev.map(item => {
       if (item.id === agendamentoId) {
-        return { ...item, status: 'reagendado' };
+        const atualizado = { ...item, status: 'reagendado' as const };
+        void dbSync.upsertAgendamento(atualizado);
+        return atualizado;
       }
       return item;
     }));
 
     if (atingiuLimite) {
-      setAlunos(prev => prev.map(a => a.id === aluno.id ? { 
-        ...a, 
-        totalReagendamentos: novosReagendamentos, 
-        statusPrograma: 'Desligado',
-        statusSincronizacaoSIG: 'pendente_encerramento'
-      } : a));
+      setAlunos(prev => prev.map(a => {
+        if (a.id === aluno.id) {
+          const atualizado: Aluno = {
+            ...a,
+            totalReagendamentos: novosReagendamentos,
+            statusPrograma: 'Desligado',
+            statusSincronizacaoSIG: 'pendente_encerramento'
+          };
+          void dbSync.upsertAluno(atualizado);
+          return atualizado;
+        }
+        return a;
+      }));
       
       adicionarLogAuditoria('Desligamento por Reagendamentos', `${aluno.nome} excedeu 3 reagendamentos e foi desligado`);
       return {
@@ -740,13 +821,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setAgendamentos(prev => [...prev, novoAg]);
+    void dbSync.upsertAgendamento(novoAg);
     
     // Atualiza status do aluno e flag para o SIG avisar a coordenação da alteração de data
-    setAlunos(prev => prev.map(a => a.id === aluno.id ? { 
-      ...a, 
-      totalReagendamentos: novosReagendamentos,
-      statusSincronizacaoSIG: 'pendente_ajuste_data'
-    } : a));
+    setAlunos(prev => prev.map(a => {
+      if (a.id === aluno.id) {
+        const atualizado: Aluno = {
+          ...a,
+          totalReagendamentos: novosReagendamentos,
+          statusSincronizacaoSIG: 'pendente_ajuste_data'
+        };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
+      }
+      return a;
+    }));
 
     adicionarLogAuditoria('Sessão Reagendada', `Reagendamento de ${ag.data} para ${novaData} para ${aluno.nome} (SIG sinalizado)`);
 
@@ -802,24 +891,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const alteradosCount = novasDatasPorId.size;
     const hojeBR = new Date().toLocaleDateString('pt-BR');
 
+    const atualizadosCascata: Agendamento[] = [];
     setAgendamentos(prev => prev.map(ag => {
       const novaDataStr = novasDatasPorId.get(ag.id);
       if (novaDataStr) {
-        return {
+        const atualizado = {
           ...ag,
           data: novaDataStr,
           observacoes: `${ag.observacoes || ''} [Reagendado em cascata em ${hojeBR}]`
         };
+        atualizadosCascata.push(atualizado);
+        return atualizado;
       }
       return ag;
     }));
+    if (atualizadosCascata.length > 0) {
+      void dbSync.upsertAgendamentos(atualizadosCascata);
+    }
 
     // Sinaliza no SIG que houve alteração de calendário e contabiliza 1 reagendamento
-    setAlunos(prev => prev.map(a => a.id === alunoId ? {
-      ...a,
-      totalReagendamentos: a.totalReagendamentos + 1,
-      statusSincronizacaoSIG: 'pendente_ajuste_data'
-    } : a));
+    setAlunos(prev => prev.map(a => {
+      if (a.id === alunoId) {
+        const atualizado: Aluno = {
+          ...a,
+          totalReagendamentos: a.totalReagendamentos + 1,
+          statusSincronizacaoSIG: 'pendente_ajuste_data'
+        };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
+      }
+      return a;
+    }));
 
     adicionarLogAuditoria('Reagendamento em Cascata', `Deslocamento de ${diferencaDias} dias para ${alteradosCount} encontros de ${aluno.nome} (SIG sinalizado para ajuste)`);
 
@@ -864,26 +966,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setAgendamentos(prev => prev.map(item => {
         if (item.id === agendamentoId) {
-          return {
+          const atualizado = {
             ...item,
             status: 'cancelado_menos_24h' as const,
             observacoes: motivo 
               ? `${item.observacoes ? item.observacoes + ' | ' : ''}Cancelado pelo aluno (<24h): ${motivo}` 
               : `${item.observacoes ? item.observacoes + ' | ' : ''}Cancelado pelo aluno com menos de 24h.`
           };
+          void dbSync.upsertAgendamento(atualizado);
+          return atualizado;
         }
         return item;
       }));
 
       setAlunos(prev => prev.map(a => {
         if (a.id === aluno.id) {
-          return {
+          const atualizado: Aluno = {
             ...a,
             totalCancelamentos: novosCancelamentos,
             totalFaltas: novasFaltas,
             statusPrograma: desligar ? 'Desligado' : a.statusPrograma,
             statusSincronizacaoSIG: desligar ? 'pendente_encerramento' : a.statusSincronizacaoSIG
           };
+          void dbSync.upsertAluno(atualizado);
+          return atualizado;
         }
         return a;
       }));
@@ -901,23 +1007,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       setAgendamentos(prev => prev.map(item => {
         if (item.id === agendamentoId) {
-          return {
+          const atualizado = {
             ...item,
             status: 'cancelado' as const,
             observacoes: motivo 
               ? `${item.observacoes ? item.observacoes + ' | ' : ''}Cancelado pelo aluno (>24h): ${motivo}` 
               : `${item.observacoes ? item.observacoes + ' | ' : ''}Cancelado pelo aluno com antecedência (>24h).`
           };
+          void dbSync.upsertAgendamento(atualizado);
+          return atualizado;
         }
         return item;
       }));
 
       setAlunos(prev => prev.map(a => {
         if (a.id === aluno.id) {
-          return {
+          const atualizado: Aluno = {
             ...a,
             totalCancelamentos: novosCancelamentos
           };
+          void dbSync.upsertAluno(atualizado);
+          return atualizado;
         }
         return a;
       }));
@@ -947,11 +1057,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setAgendamentos(prev => prev.map(item => {
       if (item.id === agendamentoId) {
-        return { 
+        const atualizado = { 
           ...item, 
           lembreteEnviado24h: true, 
           dataEnvioLembrete: new Date().toLocaleString('pt-BR') 
         };
+        void dbSync.upsertAgendamento(atualizado);
+        return atualizado;
       }
       return item;
     }));
@@ -976,11 +1088,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (dados.agendamentoId) {
       setAgendamentos(prev => prev.map(item => {
         if (item.id === dados.agendamentoId) {
-          return {
+          const atualizado = {
             ...item,
             lembreteEnviado24h: true,
             dataEnvioLembrete: new Date().toLocaleString('pt-BR')
           };
+          void dbSync.upsertAgendamento(atualizado);
+          return atualizado;
         }
         return item;
       }));
@@ -1007,6 +1121,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setDiarios(prev => [novoDiario, ...prev]);
+    void dbSync.upsertDiario(novoDiario);
 
     const hoje = new Date();
     const hojeISO = hoje.toISOString().split('T')[0];
@@ -1031,7 +1146,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : (`Em Trilha (Encontro ${Math.min(6, Math.max(1, novosEncontros))})` as Aluno['statusPrograma']);
         }
 
-        return {
+        const atualizado: Aluno = {
           ...a,
           statusMei: entrada.statusFormalizacaoMei,
           historicoNotas: entrada.diagnosticoResumo,
@@ -1041,22 +1156,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           dataFollowUp30d: isEncontro6 ? (a.dataFollowUp30d || d30.toISOString().split('T')[0]) : a.dataFollowUp30d,
           dataFollowUp60d: isEncontro6 ? (a.dataFollowUp60d || d60.toISOString().split('T')[0]) : a.dataFollowUp60d,
         };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
       }
       return a;
     }));
 
     if (entrada.numeroEncontro === 6) {
       // Encerra automaticamente sessões futuras ainda abertas para evitar lembretes/horários fantasmas
+      const encerrados: Agendamento[] = [];
       setAgendamentos(prev => prev.map(ag => {
         if (ag.alunoId === entrada.alunoId && (ag.status === 'agendado' || ag.status === 'confirmado')) {
-          return {
+          const atualizado = {
             ...ag,
             status: 'cancelado' as const,
             observacoes: `${ag.observacoes ? ag.observacoes + ' | ' : ''}[Encerrado automaticamente na conclusão do Encontro 6]`
           };
+          encerrados.push(atualizado);
+          return atualizado;
         }
         return ag;
       }));
+      if (encerrados.length > 0) {
+        void dbSync.upsertAgendamentos(encerrados);
+      }
     }
 
     const alunoNome = alunos.find(a => a.id === entrada.alunoId)?.nome || entrada.alunoId;
@@ -1072,10 +1195,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const alternarStatusTarefaDiario = (diarioId: string, concluida: boolean) => {
     setDiarios(prev => prev.map(d => {
       if (d.id === diarioId) {
-        return {
+        const atualizado: EntradaDiarioDeBordo = {
           ...d,
           tarefaStatusAnterior: concluida ? 'cumprida' : 'pendente'
         };
+        void dbSync.upsertDiario(atualizado);
+        return atualizado;
       }
       return d;
     }));
@@ -1085,10 +1210,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const anexarPdfDiagnostico = (alunoId: string, arquivo: { nome: string; url: string; dataUpload: string; tamanho?: string }) => {
     setAlunos(prev => prev.map(a => {
       if (a.id === alunoId) {
-        return {
+        const atualizado = {
           ...a,
           diagnosticoPdf: arquivo
         };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
       }
       return a;
     }));
@@ -1104,12 +1231,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: `bloq_${Date.now()}`
     };
     setBloqueios(prev => [novo, ...prev]);
+    void dbSync.upsertBloqueio(novo);
     adicionarLogAuditoria('Bloqueio de Agenda Criado', `${bloqueio.tipo.toUpperCase()}: ${bloqueio.motivo} (${bloqueio.dataInicio} a ${bloqueio.dataFim})`);
     setAlertaGlobal('Período bloqueado com sucesso na agenda das consultoras.');
   };
 
   const removerBloqueioAgenda = (bloqueioId: string) => {
     setBloqueios(prev => prev.filter(b => b.id !== bloqueioId));
+    void dbSync.deleteBloqueio(bloqueioId);
     adicionarLogAuditoria('Bloqueio de Agenda Removido', `Bloqueio ${bloqueioId} removido`);
     setAlertaGlobal('Bloqueio de agenda removido com sucesso.');
   };
@@ -1118,11 +1247,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const atualizarStatusSIG = (alunoId: string, statusSIG: StatusSincronizacaoSIG, codigoTurma?: string) => {
     setAlunos(prev => prev.map(a => {
       if (a.id === alunoId) {
-        return {
+        const atualizado = {
           ...a,
           statusSincronizacaoSIG: statusSIG,
           codigoTurmaSIG: codigoTurma || a.codigoTurmaSIG
         };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
       }
       return a;
     }));
@@ -1172,6 +1303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       criadaEm: new Date().toLocaleString('pt-BR')
     };
     setDuvidas(prev => [novaDuvida, ...prev]);
+    void dbSync.upsertDuvida(novaDuvida);
     adicionarLogAuditoria('Dúvida Enviada', `Mentorado enviou uma dúvida para a consultora`);
     setAlertaGlobal('Dúvida enviada para a mentora. Você receberá a orientação por aqui.');
   };
@@ -1179,12 +1311,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const responderDuvida = (duvidaId: string, resposta: string) => {
     setDuvidas(prev => prev.map(d => {
       if (d.id === duvidaId) {
-        return {
+        const atualizado: DuvidaMentorado = {
           ...d,
           resposta,
           status: 'respondida',
           respondidaEm: new Date().toLocaleString('pt-BR')
         };
+        void dbSync.upsertDuvida(atualizado);
+        return atualizado;
       }
       return d;
     }));
@@ -1199,6 +1333,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       criadoEm: new Date().toISOString().split('T')[0]
     };
     setMateriais(prev => [novo, ...prev]);
+    void dbSync.upsertMaterial(novo);
     adicionarLogAuditoria('Material de Apoio Adicionado', `Material "${material.titulo}" publicado`);
   };
 
@@ -1213,11 +1348,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'Concluído'
             : (`Em Trilha (Encontro ${Math.min(6, Math.max(1, a.encontrosRealizados))})` as Aluno['statusPrograma']);
         }
-        return {
+        const atualizado: Aluno = {
           ...a,
           statusMei,
           statusPrograma: novoStatusPrograma
         };
+        void dbSync.upsertAluno(atualizado);
+        return atualizado;
       }
       return a;
     }));
@@ -1263,6 +1400,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.diarios) setDiarios(data.diarios);
         if (data.duvidas) setDuvidas(data.duvidas);
         if (data.materiais) setMateriais(data.materiais);
+        void dbSync.restaurarBackup(data);
         adicionarLogAuditoria('Backup Restaurado', `Base de dados restaurada via arquivo JSON`);
         setAlertaGlobal('Backup restaurado com sucesso. Todos os registros foram restabelecidos.');
         return true;
@@ -1282,8 +1420,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDiarios(INITIAL_DIARIOS);
     setDuvidas(INITIAL_DUVIDAS);
     setMateriais(INITIAL_MATERIAIS);
+    setGradeAbertaAteState('31 de Janeiro de 2027');
     localStorage.clear();
-    setAlertaGlobal('Dados de demonstração recarregados com sucesso.');
+    void dbSync.resetarParaDemo();
+    setAlertaGlobal('Dados de demonstração recarregados com sucesso no Supabase.');
   };
 
   return (
