@@ -91,6 +91,7 @@ interface AppContextType {
   // Dúvidas e Materiais
   enviarDuvida: (pergunta: string, alunoId: string, consultorId: string) => void;
   responderDuvida: (duvidaId: string, resposta: string) => void;
+  enviarMensagemConsultora: (alunoId: string, consultorId: string, consultorNome: string, mensagem: string, assunto?: string) => void;
   adicionarMaterial: (material: Omit<MaterialApoio, 'id' | 'criadoEm'>) => void;
   atualizarStatusMei: (alunoId: string, statusMei: StatusMEI) => void;
   
@@ -1326,6 +1327,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAlertaGlobal('Resposta enviada ao mentorado.');
   };
 
+  const enviarMensagemConsultora = (
+    alunoId: string,
+    consultorId: string,
+    consultorNome: string,
+    mensagem: string,
+    assunto?: string
+  ) => {
+    const agora = new Date().toLocaleString('pt-BR');
+    const alunoNome = alunos.find(a => a.id === alunoId)?.nome || alunoId;
+    const novaMsg: DuvidaMentorado = {
+      id: `msg_${Date.now()}`,
+      alunoId,
+      consultorId,
+      pergunta: assunto?.trim() ? `[Recado de ${consultorNome}] ${assunto.trim()}` : `[Recado de ${consultorNome}] Orientação da Mentoria`,
+      resposta: mensagem.trim(),
+      status: 'respondida',
+      criadaEm: agora,
+      respondidaEm: agora
+    };
+    setDuvidas(prev => [novaMsg, ...prev]);
+    void dbSync.upsertDuvida(novaMsg);
+    adicionarLogAuditoria('Mensagem da Consultora Enviada', `${consultorNome} enviou orientação no portal para ${alunoNome}`);
+  };
+
   const adicionarMaterial = (material: Omit<MaterialApoio, 'id' | 'criadoEm'>) => {
     const novo: MaterialApoio = {
       ...material,
@@ -1444,7 +1469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cadastrarAluno, atualizarTrilhaAluno, agendarSessao, marcarPresenca, reagendarSessao, reagendarEmCascata, cancelarSessao,
       gradeAbertaAte, setGradeAbertaAte,
       adicionarBloqueioAgenda, removerBloqueioAgenda, atualizarStatusSIG, getAlunosPassivos,
-      enviarLembreteWhatsApp, dispararMensagemWhatsApp, salvarDiarioDeBordo, alternarStatusTarefaDiario, anexarPdfDiagnostico, enviarDuvida, responderDuvida,
+      enviarLembreteWhatsApp, dispararMensagemWhatsApp, salvarDiarioDeBordo, alternarStatusTarefaDiario, anexarPdfDiagnostico, enviarDuvida, responderDuvida, enviarMensagemConsultora,
       adicionarMaterial, atualizarStatusMei,
       exportarBackupCloud, restaurarBackupCloud, resetarDadosDemo
     }}>
