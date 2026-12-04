@@ -10,7 +10,7 @@ import { cn, formatarStatusAgendamento, formatarDataBR, formatarTipoSessao } fro
 import {
   BookOpen, Calendar, CheckCircle2, FileText, Send,
   HelpCircle, FileUp, Download, Check, X, Award,
-  Users, Plus, ExternalLink, Clock, Copy, Info, MessageSquare
+  Users, Plus, ExternalLink, Clock, Copy, Info
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -20,8 +20,7 @@ export const AlineView: React.FC = () => {
     alunos, agendamentos, diarios, duvidas, materiais,
     selectedAlunoId, setSelectedAlunoId,
     salvarDiarioDeBordo, responderDuvida, adicionarMaterial,
-    marcarPresenca, anexarPdfDiagnostico,
-    dispararMensagemWhatsApp, enviarMensagemConsultora,
+    marcarPresenca, anexarPdfDiagnostico, enviarMensagemConsultora,
     activeTab, setActiveTab,
   } = useApp();
 
@@ -84,50 +83,21 @@ export const AlineView: React.FC = () => {
   const [filtroDuvidas, setFiltroDuvidas] = useState<'todas' | 'abertas' | 'respondidas'>('todas');
   const [filtroCategoriaMaterial, setFiltroCategoriaMaterial] = useState<string>('todas');
 
-  // Dúvidas
+  // Dúvidas e envio de mensagem direta pela aba Dúvidas
   const [respostaTexto, setRespostaTexto] = useState<Record<string, string>>({});
-
-  // Enviar Mensagem para o Mentorado (WhatsApp API + Portal do Mentorado)
-  const [showModalMensagem, setShowModalMensagem] = useState(false);
   const [msgAlunoId, setMsgAlunoId] = useState<string>(alunoAtual?.id || alunos[0]?.id || '');
-  const [msgAssunto, setMsgAssunto] = useState('Acompanhamento de Mentoria');
   const [msgTexto, setMsgTexto] = useState('');
-  const [msgEnviarWhatsApp, setMsgEnviarWhatsApp] = useState(true);
-  const [msgEnviarPortal, setMsgEnviarPortal] = useState(true);
-  const [isEnviandoMsg, setIsEnviandoMsg] = useState(false);
 
-  const abrirModalMensagem = (targetAlunoId?: string) => {
-    const idAlvo = targetAlunoId || alunoAtual?.id || alunos[0]?.id || '';
-    setMsgAlunoId(idAlvo);
-    setMsgAssunto('Acompanhamento de Mentoria');
-    setMsgTexto('');
-    setMsgEnviarWhatsApp(true);
-    setMsgEnviarPortal(true);
-    setShowModalMensagem(true);
-  };
-
-  const alunoDestinatarioMsg = alunos.find((a) => a.id === msgAlunoId) || alunoAtual;
-
-  const aplicarModeloMensagem = (tipo: 'tarefa' | 'encontro' | 'mei' | 'incentivo') => {
-    const nome = alunoDestinatarioMsg?.nome?.split(' ')[0] || 'Empreendedor(a)';
-    if (tipo === 'tarefa') {
-      setMsgAssunto('Acompanhamento de Tarefa');
-      setMsgTexto(`Olá, ${nome}! Aqui é ${consultorNome} do Co.Nexo SENAC SAJ. Passando para saber como está o andamento da tarefa combinada no nosso último encontro. Se tiver qualquer dúvida, pode me responder por aqui!`);
-    } else if (tipo === 'encontro') {
-      setMsgAssunto('Lembrete do Próximo Encontro');
-      setMsgTexto(`Olá, ${nome}! Aqui é ${consultorNome}. Lembrando da nossa próxima sessão de mentoria no Co.Nexo SENAC SAJ. Traga suas anotações e números atualizados do negócio para aproveitarmos ao máximo!`);
-    } else if (tipo === 'mei') {
-      setMsgAssunto('Orientação sobre Formalização MEI');
-      setMsgTexto(`Olá, ${nome}! Aqui é ${consultorNome}. Como está o processo de formalização MEI do seu negócio? Caso precise de apoio com a documentação ou passo a passo no Portal do Empreendedor, me avise!`);
-    } else {
-      setMsgAssunto('Feedback da Mentoria');
-      setMsgTexto(`Olá, ${nome}! Passando para parabenizar pela sua dedicação nos encontros do Co.Nexo. Continue aplicando as melhorias no seu negócio e conte comigo sempre que precisar!`);
+  useEffect(() => {
+    if (alunoAtual?.id) {
+      setMsgAlunoId(alunoAtual.id);
     }
-  };
+  }, [alunoAtual?.id]);
 
-  const handleEnviarMensagemMentorado = async (e: React.FormEvent) => {
+  const handleEnviarMensagemDuvida = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!alunoDestinatarioMsg) {
+    const destinatario = alunos.find((a) => a.id === msgAlunoId) || alunoAtual;
+    if (!destinatario) {
       toast.error('Selecione um empreendedor destinatário.');
       return;
     }
@@ -135,38 +105,14 @@ export const AlineView: React.FC = () => {
       toast.error('Escreva a mensagem antes de enviar.');
       return;
     }
-    if (!msgEnviarWhatsApp && !msgEnviarPortal) {
-      toast.error('Selecione pelo menos um canal de envio (WhatsApp ou Portal).');
-      return;
-    }
-
-    setIsEnviandoMsg(true);
-    try {
-      if (msgEnviarPortal) {
-        enviarMensagemConsultora(
-          alunoDestinatarioMsg.id,
-          consultorIdAtivo,
-          consultorNome,
-          msgTexto.trim(),
-          msgAssunto.trim()
-        );
-      }
-      if (msgEnviarWhatsApp) {
-        await dispararMensagemWhatsApp({
-          alunoId: alunoDestinatarioMsg.id,
-          texto: msgTexto.trim(),
-          tipo: 'lembrete',
-        });
-      }
-      const canais = [msgEnviarWhatsApp && 'WhatsApp', msgEnviarPortal && 'Portal do Mentorado']
-        .filter(Boolean)
-        .join(' e ');
-      toast.success(`Mensagem enviada para ${alunoDestinatarioMsg.nome} via ${canais}!`);
-      setShowModalMensagem(false);
-      setMsgTexto('');
-    } finally {
-      setIsEnviandoMsg(false);
-    }
+    enviarMensagemConsultora(
+      destinatario.id,
+      consultorIdAtivo,
+      consultorNome,
+      msgTexto.trim()
+    );
+    toast.success(`Mensagem enviada para ${destinatario.nome} no canal de dúvidas!`);
+    setMsgTexto('');
   };
 
   // Novo Material
@@ -389,30 +335,19 @@ export const AlineView: React.FC = () => {
         title={`Estação de Mentoria — ${consultorNome}`}
         description="Prontuário único por empreendedor, anexo de diagnóstico em PDF, controle de presença e biblioteca de apoio."
         actions={
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-            <div className="min-w-0 w-full sm:w-64">
-              <Select
-                value={alunoAtual?.id || ''}
-                onChange={(e) => setSelectedAlunoId(e.target.value)}
-                aria-label="Selecionar empreendedor"
-                className="h-8 w-full max-w-full min-w-0 truncate"
-              >
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome} — {a.negocio}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              className="shrink-0"
-              onClick={() => abrirModalMensagem(alunoAtual?.id)}
+          <div className="min-w-0 w-full sm:w-72">
+            <Select
+              value={alunoAtual?.id || ''}
+              onChange={(e) => setSelectedAlunoId(e.target.value)}
+              aria-label="Selecionar empreendedor"
+              className="h-8 w-full max-w-full min-w-0 truncate"
             >
-              <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
-              Enviar Mensagem
-            </Button>
+              {alunos.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nome} — {a.negocio}
+                </option>
+              ))}
+            </Select>
           </div>
         }
       />
@@ -826,14 +761,6 @@ export const AlineView: React.FC = () => {
                         <Button
                           variant="outline"
                           size="xs"
-                          onClick={() => abrirModalMensagem(aluno?.id)}
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          Mensagem
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="xs"
                           onClick={() => {
                             if (aluno) setSelectedAlunoId(aluno.id);
                             setActiveTab('prontuario');
@@ -865,28 +792,62 @@ export const AlineView: React.FC = () => {
 
       {/* ABA 4: DÚVIDAS DOS ALUNOS */}
       {activeTab === 'duvidas' && (
-        <Card>
-          <CardHeader className="flex-col sm:flex-row sm:items-center">
-            <div>
-              <CardTitle>Canal de Dúvidas dos Mentorados ({duvidasFiltradas.length})</CardTitle>
-              <CardDescription>Perguntas direcionadas à sua carteira ({consultorNome}).</CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button variant={filtroDuvidas === 'todas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('todas')}>
-                Todas ({minhasDuvidas.length})
-              </Button>
-              <Button variant={filtroDuvidas === 'abertas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('abertas')}>
-                Abertas ({duvidasAbertasCount})
-              </Button>
-              <Button variant={filtroDuvidas === 'respondidas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('respondidas')}>
-                Respondidas ({duvidasRespondidasCount})
-              </Button>
-              <Button variant="primary" size="xs" onClick={() => abrirModalMensagem(alunoAtual?.id)}>
-                <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Nova Mensagem
-              </Button>
-            </div>
-          </CardHeader>
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Enviar Mensagem para o Mentorado</CardTitle>
+                <CardDescription>Envie uma orientação ou recado direto para o empreendedor no canal de dúvidas.</CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleEnviarMensagemDuvida} className="flex flex-col sm:flex-row gap-2">
+                <div className="w-full sm:w-56 shrink-0">
+                  <Select
+                    value={msgAlunoId}
+                    onChange={(e) => setMsgAlunoId(e.target.value)}
+                    aria-label="Selecionar mentorado"
+                    className="w-full max-w-full min-w-0 truncate"
+                  >
+                    {alunos.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.nome}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <Input
+                  value={msgTexto}
+                  onChange={(e) => setMsgTexto(e.target.value)}
+                  placeholder="Escreva uma mensagem ou orientação para o mentorado..."
+                  className="flex-1"
+                />
+                <Button type="submit" variant="primary" size="md" className="shrink-0">
+                  <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Enviar Mensagem
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex-col sm:flex-row sm:items-center">
+              <div>
+                <CardTitle>Canal de Dúvidas dos Mentorados ({duvidasFiltradas.length})</CardTitle>
+                <CardDescription>Perguntas e orientações da sua carteira ({consultorNome}).</CardDescription>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button variant={filtroDuvidas === 'todas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('todas')}>
+                  Todas ({minhasDuvidas.length})
+                </Button>
+                <Button variant={filtroDuvidas === 'abertas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('abertas')}>
+                  Abertas ({duvidasAbertasCount})
+                </Button>
+                <Button variant={filtroDuvidas === 'respondidas' ? 'primary' : 'outline'} size="xs" onClick={() => setFiltroDuvidas('respondidas')}>
+                  Respondidas ({duvidasRespondidasCount})
+                </Button>
+              </div>
+            </CardHeader>
           <CardContent className="space-y-3">
             {duvidasFiltradas.length === 0 ? (
               <EmptyState title="Nenhuma dúvida neste filtro" description="Não há perguntas pendentes direcionadas a você no momento." />
@@ -939,6 +900,7 @@ export const AlineView: React.FC = () => {
             )}
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* ABA 5: MATERIAIS DE APOIO */}
@@ -1120,129 +1082,6 @@ export const AlineView: React.FC = () => {
           <div>
             <Label>Link ou Instrução</Label>
             <Input value={novoMatLink} onChange={(e) => setNovoMatLink(e.target.value)} placeholder="https://..." required />
-          </div>
-        </form>
-      </Dialog>
-
-      {/* MODAL ENVIAR MENSAGEM AO MENTORADO */}
-      <Dialog
-        open={showModalMensagem}
-        onOpenChange={setShowModalMensagem}
-        title="Enviar Mensagem ao Mentorado"
-        description={`Envie orientações diretas como ${consultorNome} via WhatsApp e/ou Portal do Mentorado.`}
-        maxWidth="lg"
-        footer={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setShowModalMensagem(false)}>
-              Cancelar
-            </Button>
-            {alunoDestinatarioMsg?.whatsapp && msgTexto.trim() && (
-              <a
-                href={`https://wa.me/55${alunoDestinatarioMsg.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msgTexto.trim())}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-control border border-border-subtle bg-surface hover:bg-subtle text-xs font-medium text-foreground transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
-                WhatsApp Web
-              </a>
-            )}
-            <Button
-              variant="primary"
-              size="sm"
-              type="submit"
-              form="form-mensagem-mentorado"
-              disabled={isEnviandoMsg || !msgTexto.trim()}
-            >
-              <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
-              {isEnviandoMsg ? 'Enviando...' : 'Enviar Mensagem'}
-            </Button>
-          </>
-        }
-      >
-        <form id="form-mensagem-mentorado" onSubmit={handleEnviarMensagemMentorado} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <Label htmlFor="msg-aluno">Empreendedor Destinatário</Label>
-              <Select
-                id="msg-aluno"
-                value={msgAlunoId}
-                onChange={(e) => setMsgAlunoId(e.target.value)}
-                className="w-full max-w-full min-w-0 truncate"
-              >
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome} — {a.negocio}
-                  </option>
-                ))}
-              </Select>
-              {alunoDestinatarioMsg?.whatsapp && (
-                <p className="text-[11px] text-foreground-muted mt-1 font-mono">
-                  WhatsApp: {alunoDestinatarioMsg.whatsapp}
-                </p>
-              )}
-            </div>
-            <div>
-              <Label htmlFor="msg-assunto">Assunto / Contexto</Label>
-              <Input
-                id="msg-assunto"
-                value={msgAssunto}
-                onChange={(e) => setMsgAssunto(e.target.value)}
-                placeholder="Ex.: Acompanhamento de Tarefa"
-              />
-            </div>
-          </div>
-
-          <div>
-            <Label>Modelos rápidos (1 clique)</Label>
-            <div className="flex flex-wrap gap-1.5 mt-1">
-              <Button type="button" variant="outline" size="xs" onClick={() => aplicarModeloMensagem('tarefa')}>
-                Cobrar / Apoiar Tarefa
-              </Button>
-              <Button type="button" variant="outline" size="xs" onClick={() => aplicarModeloMensagem('encontro')}>
-                Lembrete de Encontro
-              </Button>
-              <Button type="button" variant="outline" size="xs" onClick={() => aplicarModeloMensagem('mei')}>
-                Orientação MEI
-              </Button>
-              <Button type="button" variant="outline" size="xs" onClick={() => aplicarModeloMensagem('incentivo')}>
-                Feedback / Incentivo
-              </Button>
-            </div>
-          </div>
-
-          <div>
-            <Label htmlFor="msg-texto">Mensagem</Label>
-            <Textarea
-              id="msg-texto"
-              value={msgTexto}
-              onChange={(e) => setMsgTexto(e.target.value)}
-              placeholder="Escreva a orientação ou recado para o empreendedor..."
-              rows={4}
-              required
-            />
-          </div>
-
-          <div className="p-3 rounded-card border border-border-subtle bg-subtle/40 space-y-2 text-xs">
-            <div className="font-medium text-foreground">Canais de envio</div>
-            <label className="flex items-center gap-2 cursor-pointer text-foreground-secondary">
-              <input
-                type="checkbox"
-                checked={msgEnviarWhatsApp}
-                onChange={(e) => setMsgEnviarWhatsApp(e.target.checked)}
-                className="accent-accent"
-              />
-              <span>Disparar automaticamente via WhatsApp API (com registro em auditoria)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer text-foreground-secondary">
-              <input
-                type="checkbox"
-                checked={msgEnviarPortal}
-                onChange={(e) => setMsgEnviarPortal(e.target.checked)}
-                className="accent-accent"
-              />
-              <span>Publicar no Portal do Mentorado (aparece na aba Dúvidas do aluno em tempo real)</span>
-            </label>
           </div>
         </form>
       </Dialog>
