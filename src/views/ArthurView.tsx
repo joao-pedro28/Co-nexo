@@ -250,8 +250,25 @@ export const ArthurView: React.FC = () => {
   const [showModalCancelar, setShowModalCancelar] = useState(false);
   const [motivoCancelamento, setMotivoCancelamento] = useState('');
 
-  // Dúvidas
+  // Dúvidas e respostas às mentoras
+  const mentorasDisponiveis = useMemo(() => {
+    const filtradas = consultores.filter((c) => c.id === 'c1' || c.id === 'c2');
+    return filtradas.length > 0 ? filtradas : consultores;
+  }, [consultores]);
+  const [mentoraDestinoId, setMentoraDestinoId] = useState<string>(
+    mentorasDisponiveis.some((m) => m.id === consultorIdAluno) ? consultorIdAluno : (mentorasDisponiveis[0]?.id || 'c1')
+  );
   const [novaPergunta, setNovaPergunta] = useState('');
+  const [respondendoDuvidaId, setRespondendoDuvidaId] = useState<string | null>(null);
+  const [respostaParaMentora, setRespostaParaMentora] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (mentorasDisponiveis.some((m) => m.id === consultorIdAluno)) {
+      setMentoraDestinoId(consultorIdAluno);
+    }
+  }, [consultorIdAluno, mentorasDisponiveis]);
+
+  const mentoraDestino = mentorasDisponiveis.find((m) => m.id === mentoraDestinoId) || mentorasDisponiveis[0];
 
   // Calculadoras persistidas por aluno em localStorage
   const calcStorageKey = `conex_hub_calc_${alunoAtivo.id}`;
@@ -389,8 +406,23 @@ export const ArthurView: React.FC = () => {
   const handleEnviarDuvida = (e: React.FormEvent) => {
     e.preventDefault();
     if (!novaPergunta.trim()) return;
-    enviarDuvida(novaPergunta.trim(), alunoAtivo.id, consultorIdAluno);
+    const targetId = mentoraDestinoId || consultorIdAluno;
+    const nomeMentora = mentorasDisponiveis.find((m) => m.id === targetId)?.nome || 'a mentora';
+    enviarDuvida(novaPergunta.trim(), alunoAtivo.id, targetId);
+    toast.success(`Dúvida enviada para ${nomeMentora}!`);
     setNovaPergunta('');
+  };
+
+  const handleResponderMentora = (duvidaId: string, consultorDestinoId: string, resumoOriginal: string) => {
+    const txt = (respostaParaMentora[duvidaId] || '').trim();
+    if (!txt) return;
+    const consId = normalizeConsultorId(consultorDestinoId);
+    const nomeMentora = consultores.find((c) => c.id === consId)?.nome || 'Mentora';
+    const trecho = resumoOriginal.length > 60 ? `${resumoOriginal.slice(0, 60)}...` : resumoOriginal;
+    enviarDuvida(`[Em resposta a "${trecho}"] ${txt}`, alunoAtivo.id, consId);
+    setRespostaParaMentora((prev) => ({ ...prev, [duvidaId]: '' }));
+    setRespondendoDuvidaId(null);
+    toast.success(`Resposta enviada para ${nomeMentora}!`);
   };
 
   const diaSelObj = diasDoMesAtual.find((d) => d.data === dataSelecionada);
@@ -973,19 +1005,33 @@ export const ArthurView: React.FC = () => {
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Enviar Nova Dúvida para {consultora?.nome}</CardTitle>
-                <CardDescription>Tire dúvidas rápidas sobre sua tarefa ou operação do negócio entre os encontros.</CardDescription>
+                <CardTitle>Enviar Nova Dúvida para a Mentora</CardTitle>
+                <CardDescription>Escolha a consultora e tire dúvidas rápidas sobre sua tarefa ou operação do negócio.</CardDescription>
               </div>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleEnviarDuvida} className="flex flex-col sm:flex-row gap-2">
+                <div className="w-full sm:w-56 shrink-0">
+                  <Select
+                    value={mentoraDestinoId}
+                    onChange={(e) => setMentoraDestinoId(e.target.value)}
+                    aria-label="Escolher mentora destinatária"
+                    className="w-full max-w-full min-w-0 truncate"
+                  >
+                    {mentorasDisponiveis.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.nome} ({m.turnoPadrao.split(' ')[0]})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
                 <Input
                   value={novaPergunta}
                   onChange={(e) => setNovaPergunta(e.target.value)}
-                  placeholder={`Escreva sua dúvida para ${consultora?.nome}...`}
+                  placeholder={`Escreva sua dúvida para ${mentoraDestino?.nome || 'a mentora'}...`}
                   className="flex-1"
                 />
-                <Button type="submit" variant="primary" size="md">
+                <Button type="submit" variant="primary" size="md" className="shrink-0">
                   <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
                   Enviar Dúvida
                 </Button>
@@ -995,28 +1041,83 @@ export const ArthurView: React.FC = () => {
 
           <Card>
             <CardHeader>
-              <CardTitle>Histórico de Dúvidas ({minhasDuvidas.length})</CardTitle>
+              <CardTitle>Histórico de Dúvidas &amp; Mensagens ({minhasDuvidas.length})</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               {minhasDuvidas.length === 0 ? (
                 <EmptyState title="Nenhuma dúvida enviada ainda" description="Use o formulário acima sempre que precisar de orientação." />
               ) : (
-                minhasDuvidas.map((d) => (
-                  <div key={d.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-foreground-muted tabular-nums">{formatarDataBR(d.criadaEm)}</span>
-                      <Badge variant={d.status === 'respondida' ? 'success' : 'warning'} dot>
-                        {d.status === 'respondida' ? 'Respondida' : 'Aguardando'}
-                      </Badge>
-                    </div>
-                    <p className="font-medium text-foreground">{d.pergunta}</p>
-                    {d.resposta && (
-                      <div className="p-3 rounded-control bg-surface border border-border-subtle text-foreground-secondary">
-                        <strong className="text-foreground">Orientação da Mentora:</strong> {d.resposta}
+                minhasDuvidas.map((d) => {
+                  const mentoraMsg = consultores.find((c) => c.id === normalizeConsultorId(d.consultorId));
+                  const estaRespondendo = respondendoDuvidaId === d.id;
+                  return (
+                    <div key={d.id} className="p-4 rounded-card border border-border-subtle bg-subtle/30 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="neutral">{mentoraMsg?.nome || 'Mentora'}</Badge>
+                          <span className="text-[11px] text-foreground-muted tabular-nums">{formatarDataBR(d.criadaEm)}</span>
+                        </div>
+                        <Badge variant={d.status === 'respondida' ? 'success' : 'warning'} dot>
+                          {d.status === 'respondida' ? 'Respondida' : 'Aguardando'}
+                        </Badge>
                       </div>
-                    )}
-                  </div>
-                ))
+                      <p className="font-medium text-foreground">{d.pergunta}</p>
+                      {d.resposta && (
+                        <div className="space-y-2">
+                          <div className="p-3 rounded-control bg-surface border border-border-subtle text-foreground-secondary">
+                            <strong className="text-foreground">Orientação de {mentoraMsg?.nome || 'Mentora'}:</strong> {d.resposta}
+                          </div>
+
+                          {estaRespondendo ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                handleResponderMentora(d.id, d.consultorId, d.resposta || d.pergunta);
+                              }}
+                              className="flex flex-col sm:flex-row gap-2"
+                            >
+                              <Input
+                                value={respostaParaMentora[d.id] || ''}
+                                onChange={(e) =>
+                                  setRespostaParaMentora((prev) => ({ ...prev, [d.id]: e.target.value }))
+                                }
+                                placeholder={`Escreva sua resposta para ${mentoraMsg?.nome || 'a mentora'}...`}
+                                className="flex-1 h-8"
+                                autoFocus
+                              />
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <Button type="submit" variant="primary" size="xs">
+                                  <Send className="w-3 h-3" strokeWidth={1.75} />
+                                  Enviar
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  onClick={() => setRespondendoDuvidaId(null)}
+                                >
+                                  Cancelar
+                                </Button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="flex justify-end">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => setRespondendoDuvidaId(d.id)}
+                              >
+                                <MessageCircle className="w-3 h-3" strokeWidth={1.75} />
+                                Responder {mentoraMsg?.nome?.split(' ')[0] || 'Mentora'}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </CardContent>
           </Card>
