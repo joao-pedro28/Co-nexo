@@ -8,7 +8,7 @@ import {
   HelpCircle, FileText, FileCheck,
   MessageCircle, BarChart3, TrendingUp, Clock,
   LogOut, Sun, Moon, Pin, PinOff, Shield, Eye,
-  AlertCircle, DollarSign, X
+  AlertCircle, DollarSign, X, PieChart
 } from 'lucide-react';
 
 interface TabItem {
@@ -49,9 +49,11 @@ export const Sidebar: React.FC = () => {
     ],
     regis: [
       { id: 'kpis', label: 'Dashboard Executivo', icon: <BarChart3 className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'metricas_bi', label: 'Métricas (BI)', icon: <PieChart className="w-4 h-4" strokeWidth={1.75} /> },
       { id: 'funil', label: 'Funil do Programa', icon: <TrendingUp className="w-4 h-4" strokeWidth={1.75} /> },
       { id: 'calendario_abertura', label: 'Abertura & Bloqueios', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },
       { id: 'anti_limbo', label: 'Fila Anti-Limbo (30/60d)', icon: <Clock className="w-4 h-4" strokeWidth={1.75} /> },
+      { id: 'usuarios', label: 'Usuários & Acessos', icon: <Users className="w-4 h-4" strokeWidth={1.75} /> },
     ],
     max: [
       { id: 'agenda', label: 'Grade de Atendimentos', icon: <Calendar className="w-4 h-4" strokeWidth={1.75} /> },

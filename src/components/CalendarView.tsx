@@ -415,6 +415,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <Badge variant="neutral" dot>{realizados} Realizados</Badge>
                 <Badge variant="warning" dot>{pendentes} Pendentes</Badge>
                 {faltas > 0 && <Badge variant="danger" dot>{faltas} Faltas</Badge>}
+                {onNovoAgendamentoParaData && (
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    onClick={() => onNovoAgendamentoParaData(dataAtualStr)}
+                  >
+                    <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    Agendar neste dia
+                  </Button>
+                )}
               </div>
             </Card>
 
@@ -635,8 +645,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   return (
                     <div
                       key={diaInfo.dateStr}
+                      onDoubleClick={() => onNovoAgendamentoParaData?.(diaInfo.dateStr)}
+                      title={onNovoAgendamentoParaData ? `Duplo clique para agendar em ${diaInfo.dateStr.split('-').reverse().join('/')}` : undefined}
                       className={cn(
-                        'p-2 text-center border-r border-border-subtle last:border-r-0',
+                        'p-2 text-center border-r border-border-subtle last:border-r-0 transition-colors',
+                        onNovoAgendamentoParaData && 'cursor-pointer hover:bg-subtle/60',
                         diaInfo.isToday && 'bg-accent-soft/50'
                       )}
                     >
@@ -785,8 +798,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <div
                     key={`${celula.dateStr}-${idx}`}
                     onClick={() => setDiaSelecionadoStr(celula.dateStr)}
+                    onDoubleClick={() => onNovoAgendamentoParaData?.(celula.dateStr)}
+                    title={
+                      onNovoAgendamentoParaData
+                        ? `Clique para visualizar · Duplo clique para agendar em ${celula.dateStr.split('-').reverse().join('/')}`
+                        : undefined
+                    }
                     className={cn(
-                      'min-h-[92px] p-1.5 flex flex-col justify-between transition-colors cursor-pointer',
+                      'group min-h-[92px] p-1.5 flex flex-col justify-between transition-colors cursor-pointer select-none',
                       isSelected
                         ? 'ring-2 ring-inset ring-accent bg-accent-soft/30'
                         : !celula.isCurrentMonth
@@ -808,11 +827,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         {diaNum}
                       </span>
 
-                      {agsDoDia.length > 0 && (
-                        <span className="text-[10px] font-semibold px-1.5 rounded-control bg-subtle text-foreground-secondary border border-border-subtle">
-                          {agsDoDia.length}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {agsDoDia.length > 0 && (
+                          <span className="text-[10px] font-semibold px-1.5 rounded-control bg-subtle text-foreground-secondary border border-border-subtle">
+                            {agsDoDia.length}
+                          </span>
+                        )}
+                        {onNovoAgendamentoParaData && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDiaSelecionadoStr(celula.dateStr);
+                              onNovoAgendamentoParaData(celula.dateStr);
+                            }}
+                            title={`Agendar em ${celula.dateStr.split('-').reverse().join('/')}`}
+                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center justify-center w-5 h-5 rounded-control bg-accent text-accent-foreground hover:bg-accent-hover transition-opacity cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" strokeWidth={2.25} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="space-y-1 flex-1 overflow-hidden">
@@ -856,6 +891,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {agendamentosDiaSelecionado.length} atend.
               </Badge>
             </div>
+
+            {onNovoAgendamentoParaData && (
+              <div className="pt-2.5">
+                <Button
+                  variant="primary"
+                  size="xs"
+                  className="w-full"
+                  onClick={() => onNovoAgendamentoParaData(diaSelecionadoStr)}
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Agendar em {diaSelecionadoStr.split('-').reverse().join('/')}
+                </Button>
+              </div>
+            )}
 
             <div className="mt-3 space-y-2 flex-1 overflow-y-auto max-h-[460px] pr-1">
               {HORAS_GRADE.map((hora) => {

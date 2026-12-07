@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { StatusMEI } from '../types';
+import { StatusMEI, Role } from '../types';
 import {
   Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle,
   ConfirmDialog, Dialog, EmptyState, Input, Label, PageHeader, Select, StatCard
@@ -10,8 +10,9 @@ import {
   BarChart3, Clock, TrendingUp, FileSpreadsheet,
   CheckCircle2, Target, Calendar,
   Activity, Building2, Lock, Unlock, Plus, Trash2, Printer,
-  Search, MessageSquare, Check, ChevronRight
+  Search, MessageSquare, Check, ChevronRight, Users, UserPlus, PieChart
 } from 'lucide-react';
+import { RegisMetricasBI } from '../components/RegisMetricasBI';
 import { toast } from 'sonner';
 
 type EstratTipo = 'assiduidade' | 'conversao_mei' | 'horas' | 'retencao' | 'trilhas' | 'acompanhamento' | null;
@@ -26,7 +27,8 @@ export const RegisView: React.FC = () => {
     alunos, agendamentos, diarios, consultores, activeTab, setActiveTab,
     atualizarStatusMei, bloqueios, adicionarBloqueioAgenda, removerBloqueioAgenda,
     getAlunosPassivos, gradeAbertaAte, setGradeAbertaAte,
-    dispararMensagemWhatsApp, adicionarLogAuditoria
+    dispararMensagemWhatsApp, adicionarLogAuditoria,
+    usuarios, adicionarUsuario, alternarStatusUsuario
   } = useApp();
 
   const [filtroFunil, setFiltroFunil] = useState<string>('todos');
@@ -34,6 +36,67 @@ export const RegisView: React.FC = () => {
   const [showModalImpressaoABNT, setShowModalImpressaoABNT] = useState(false);
   const [enviandoFollowUpId, setEnviandoFollowUpId] = useState<string | null>(null);
   const [bloqueioParaRemover, setBloqueioParaRemover] = useState<{ id: string; motivo: string } | null>(null);
+
+  // Gestão e criação de usuários pelo Régis
+  const [modalNovoUsuario, setModalNovoUsuario] = useState(false);
+  const [buscaUsuario, setBuscaUsuario] = useState('');
+  const [novoNome, setNovoNome] = useState('');
+  const [novoEmail, setNovoEmail] = useState('');
+  const [novaSenha, setNovaSenha] = useState('');
+  const [novoCargo, setNovoCargo] = useState('');
+  const [novoRole, setNovoRole] = useState<Role>('max');
+
+  const usuariosVisiveis = useMemo(
+    () =>
+      usuarios
+        .filter((u) => !u.removido)
+        .filter((u) => {
+          const q = buscaUsuario.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            u.nome.toLowerCase().includes(q) ||
+            u.email.toLowerCase().includes(q) ||
+            u.cargo.toLowerCase().includes(q)
+          );
+        }),
+    [usuarios, buscaUsuario]
+  );
+
+  const handleCriarUsuario = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!novoNome.trim() || !novoEmail.trim() || !novaSenha.trim() || !novoCargo.trim() || !novoRole) {
+      toast.error('Preencha todos os campos obrigatórios.');
+      return;
+    }
+
+    const emailNormalizado = novoEmail.trim().toLowerCase();
+    const emailDuplicado = usuarios.some((u) => u.email.trim().toLowerCase() === emailNormalizado);
+    if (emailDuplicado) {
+      toast.error('Já existe um usuário cadastrado com este e-mail.');
+      return;
+    }
+
+    if (novaSenha.trim().length < 4) {
+      toast.error('A senha temporária deve conter no mínimo 4 caracteres.');
+      return;
+    }
+
+    adicionarUsuario({
+      nome: novoNome.trim(),
+      email: novoEmail.trim(),
+      senha: novaSenha,
+      cargo: novoCargo.trim(),
+      role: novoRole,
+      ativo: true,
+    });
+
+    setNovoNome('');
+    setNovoEmail('');
+    setNovaSenha('');
+    setNovoCargo('');
+    setNovoRole('max');
+    setModalNovoUsuario(false);
+  };
 
   const [followUpsRegistrados, setFollowUpsRegistrados] = useState<Record<string, FollowUpState>>(() => {
     try {
@@ -270,9 +333,11 @@ export const RegisView: React.FC = () => {
 
   const tabs = [
     { id: 'kpis', label: 'Dashboard Executivo', icon: <BarChart3 className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'metricas_bi', label: 'Métricas (BI)', icon: <PieChart className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'funil', label: 'Funil do Programa', icon: <TrendingUp className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'calendario_abertura', label: 'Abertura & Bloqueios', icon: <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} /> },
     { id: 'anti_limbo', label: 'Fila Anti-Limbo (30/60d)', icon: <Clock className="w-3.5 h-3.5" strokeWidth={1.75} /> },
+    { id: 'usuarios', label: 'Usuários & Acessos', icon: <Users className="w-3.5 h-3.5" strokeWidth={1.75} /> },
   ];
 
   const totalBase = Math.max(totalAlunos, 1);
@@ -285,6 +350,10 @@ export const RegisView: React.FC = () => {
         description="Metas do programa, abertura de períodos, bloqueios de agenda das consultoras e monitoramento anti-limbo."
         actions={
           <>
+            <Button variant="outline" size="sm" onClick={() => setModalNovoUsuario(true)}>
+              <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Novo Usuário
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setShowModalImpressaoABNT(true)}>
               <Printer className="w-3.5 h-3.5" strokeWidth={1.75} />
               Imprimir A4 (ABNT)
@@ -792,6 +861,100 @@ export const RegisView: React.FC = () => {
         </Card>
       )}
 
+      {/* ABA BI: MÓDULO DE MÉTRICAS ESTILO POWER BI (MACRO -> MICRO) */}
+      {activeTab === 'metricas_bi' && (
+        <RegisMetricasBI
+          alunos={alunos}
+          agendamentos={agendamentos}
+          consultores={consultores}
+          diarios={diarios}
+        />
+      )}
+
+      {/* ABA 5: USUÁRIOS & ACESSOS */}
+      {activeTab === 'usuarios' && (
+        <Card>
+          <CardHeader className="flex-col sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" strokeWidth={1.75} />
+              <Input
+                type="text"
+                placeholder="Buscar por nome, cargo ou e-mail..."
+                value={buscaUsuario}
+                onChange={(e) => setBuscaUsuario(e.target.value)}
+                className="pl-8 h-8"
+              />
+            </div>
+            <Button variant="primary" size="sm" onClick={() => setModalNovoUsuario(true)}>
+              <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Criar Usuário
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            {usuariosVisiveis.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  title="Nenhum usuário encontrado"
+                  description="Ajuste a busca ou crie um novo usuário para a equipe ou mentorado."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-subtle/60 text-foreground-muted font-medium border-b border-border-subtle">
+                    <tr>
+                      <th className="py-2.5 px-4">Usuário</th>
+                      <th className="py-2.5 px-4">Cargo</th>
+                      <th className="py-2.5 px-4">Perfil</th>
+                      <th className="py-2.5 px-4">Último Acesso</th>
+                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {usuariosVisiveis.map((u) => (
+                      <tr key={u.id} className="hover:bg-subtle/40 transition-colors">
+                        <td className="py-3 px-4 max-w-[220px]">
+                          <div className="font-medium text-foreground truncate">{u.nome}</div>
+                          <div className="text-[11px] text-foreground-muted truncate">{u.email}</div>
+                        </td>
+                        <td className="py-3 px-4 text-foreground-secondary max-w-[180px] truncate">{u.cargo}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant={u.role === 'superadmin' || u.role === 'regis' ? 'accent' : 'neutral'}>
+                            {u.role?.toUpperCase()}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-foreground-muted text-[11px] tabular-nums whitespace-nowrap">
+                          {u.ultimoAcesso || 'Nunca'}
+                        </td>
+                        <td className="py-3 px-4">
+                          {u.ativo ? (
+                            <Badge variant="success" dot>Ativo</Badge>
+                          ) : (
+                            <Badge variant="danger" dot>Inativo</Badge>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {u.role !== 'superadmin' && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => alternarStatusUsuario(u.id)}
+                            >
+                              {u.ativo ? 'Desativar' : 'Ativar'}
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* MODAL NOVO BLOQUEIO */}
       <Dialog
         open={modalNovoBloqueio}
@@ -1006,6 +1169,89 @@ export const RegisView: React.FC = () => {
             </div>
           </div>
         </div>
+      </Dialog>
+
+      {/* MODAL NOVO USUÁRIO */}
+      <Dialog
+        open={modalNovoUsuario}
+        onOpenChange={setModalNovoUsuario}
+        title="Criar Novo Usuário"
+        description="Cadastre credenciais de acesso para equipe Co.Nexo SENAC SAJ ou mentorado."
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setModalNovoUsuario(false)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" size="sm" type="submit" form="form-regis-novo-usuario">
+              Salvar Usuário
+            </Button>
+          </>
+        }
+      >
+        <form id="form-regis-novo-usuario" onSubmit={handleCriarUsuario} className="space-y-3.5">
+          <div>
+            <Label htmlFor="regis-op-nome">Nome completo</Label>
+            <Input
+              id="regis-op-nome"
+              value={novoNome}
+              onChange={(e) => setNovoNome(e.target.value)}
+              placeholder="Ex.: Carla Mendes"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="regis-op-email">E-mail de acesso</Label>
+              <Input
+                id="regis-op-email"
+                type="email"
+                value={novoEmail}
+                onChange={(e) => setNovoEmail(e.target.value)}
+                placeholder="carla@conexo.senac.br"
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="regis-op-senha">Senha temporária</Label>
+              <Input
+                id="regis-op-senha"
+                type="password"
+                minLength={4}
+                value={novaSenha}
+                onChange={(e) => setNovaSenha(e.target.value)}
+                placeholder="Mínimo 4 caracteres"
+                required
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="regis-op-cargo">Cargo / Função</Label>
+              <Input
+                id="regis-op-cargo"
+                value={novoCargo}
+                onChange={(e) => setNovoCargo(e.target.value)}
+                placeholder="Ex.: Consultora de Negócios"
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="regis-op-role">Perfil de Acesso</Label>
+              <Select
+                id="regis-op-role"
+                value={novoRole || 'max'}
+                onChange={(e) => setNovoRole(e.target.value as Role)}
+              >
+                <option value="regis">Gestão (Admin)</option>
+                <option value="max">Recepção / Operação</option>
+                <option value="aline">Consultoria (Tarde)</option>
+                <option value="laize">Consultoria (Noite)</option>
+                <option value="arthur">Mentorado (Aluno)</option>
+              </Select>
+            </div>
+          </div>
+        </form>
       </Dialog>
     </div>
   );
